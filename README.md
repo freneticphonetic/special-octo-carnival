@@ -16,7 +16,7 @@ An autonomous Android ebook and audiobook reader. Independent of the existing St
 Readium Kotlin Toolkit, AndroidX Media3, Kotlin/C++ and ARM64. NeuTTS Mini 1 is the first candidate to qualify, not an accepted production dependency. Its restricted license, gated weights and native runtime require review. Existing Kokoro StoryShelf is an external quality baseline only.
 
 ## Status
-Engine qualification prototype source is present, including bounded prefetch and passage-boundary resume. No approved weights, completed native runtime build or device qualification yet. Reader integration follows only after passing continuity and offline gates.
+Engine qualification prototype source is present, including bounded prefetch and passage-boundary resume. Native ARM64 runtime and JNI linking completed locally, and both binaries passed the static audit. No approved weights or device qualification yet; restricted native artifacts are not published in this checkout. Reader integration follows only after passing continuity and offline gates.
 
 - [Engine qualification](docs/ENGINE-QUALIFICATION.md)
 - [Model intake](docs/MODEL-INTAKE.md)

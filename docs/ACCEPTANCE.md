@@ -1,5 +1,5 @@
 # Acceptance gates
-All gates pending. No test results claimed.
+Initial host regressions, Android source compilation, full ARM64 native linking and static ELF audit have passed; see [verification evidence](ENGINE-QUALIFICATION.md). Device, inference, long-form and release gates remain pending.
 
 ## Engine qualification
 Use public-domain literary passages (Dickens, Austen) and authorized custom voice samples. Compare with existing StoryShelf/Kokoro outside the new APK. Test independent requests, long sentences, dialogue, punctuation, normalization, paragraph and chapter boundaries, fixed and varying seeds, and restart. Preserve exact source text coverage. Require no perceptible speaker identity drift, no missing or duplicated text, no material narration regression and no audible buffer underruns. Embedding similarity may supplement listening, not replace it. Reject candidate if continuity fails.
