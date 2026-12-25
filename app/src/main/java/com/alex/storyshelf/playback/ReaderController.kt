@@ -117,7 +117,7 @@ class ReaderController(
         playback.warm { result -> main.post {
             if (!closed) result.fold(
                 onSuccess = { n -> mutable.update {
-                    it.copy(voiceCount = n, voice = it.voice.coerceIn(0, (n - 1).coerceAtLeast(0)), status = "Offline voice ready")
+                    it.copy(voiceCount = n, voice = Voices.validOrDefault(it.voice), status = "Offline voice ready")
                 } },
                 onFailure = { e -> mutable.update {
                     it.copy(voiceCount = 0, status = "Voice unavailable", notice = e.message ?: "Voice initialization failed")
@@ -258,7 +258,7 @@ class ReaderController(
 
     fun voice(value: Int) {
         val book = state.value.viewing ?: state.value.book ?: return
-        if (value in Voices.ids.indices) bookNarration(book, bookDetails(book).copy(voice = value))
+        if (value in Voices.available) bookNarration(book, bookDetails(book).copy(voice = value))
     }
 
     fun speed(value: Float) {
@@ -329,7 +329,7 @@ class ReaderController(
         mutable.update { it.copy(sleep = null) }
     }
 
-    private fun defaultVoice() = settings.getInt("voice", 0).coerceIn(Voices.ids.indices)
+    private fun defaultVoice() = Voices.validOrDefault(settings.getInt("voice", 0))
     private fun defaultSpeed() = settings.getFloat("speed", 1f).takeIf { it in 0.7f..1.5f } ?: 1f
 
     private fun loadOptions() = ReaderOptions(
@@ -523,7 +523,7 @@ class ReaderController(
         val cadence = preferences.cadence ?: s.options.defaultCadence
         val paragraphPause = if (cadence == Cadence.BASELINE) 0 else preferences.paragraphPauseMs ?: cadence.paragraphMs
         val chapterPause = if (cadence == Cadence.BASELINE) 0 else preferences.chapterPauseMs ?: cadence.chapterMs
-        sessionNarration = " voice ID=${Voices.ids[s.voice]} requested speed=${s.speed} cadence=${cadence.name}" +
+        sessionNarration = " voice ID=${Voices.id(s.voice)} requested speed=${s.speed} cadence=${cadence.name}" +
             " effective tempo=${narrationTempo(s.speed, cadence)} synthesis rate=1.0 pitch ratio=1.0" +
             " paragraph pause ms=$paragraphPause chapter pause ms=$chapterPause"
         playback.play(book, s.position, s.voice, s.speed, cadence, pronunciation,

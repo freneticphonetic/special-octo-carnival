@@ -165,7 +165,7 @@ class ShelfArchive(private val context: Context, private val library: Library) {
         fun number(key: String, range: IntRange) {
             source.optInt(key, -1).takeIf { it in range }?.let { if (!settings.contains(key)) edit.putInt(key, it) }
         }
-        number("voice", Voices.ids.indices)
+        source.optInt("voice", -1).takeIf { it in Voices.available }?.let { if (!settings.contains("voice")) edit.putInt("voice", it) }
         number("rewindAfter", 0..120)
         float("speed", 0.7f..1.5f)
         float("font", 16f..36f)

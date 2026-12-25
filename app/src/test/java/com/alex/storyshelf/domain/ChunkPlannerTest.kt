@@ -2,6 +2,13 @@ package com.alex.storyshelf.domain
 import org.junit.Assert.*
 import org.junit.Test
 class ChunkPlannerTest {
+    @Test fun naturalCadenceAlsoStartsWithShortPassage() {
+        val text = "A gentle morning arrived, and the garden was quiet. ".repeat(8)
+        val first = ChunkPlanner.plan(text, natural = true).first()
+        assertTrue(first.text.length <= 56)
+        assertEquals(text.filterNot(Char::isWhitespace),
+            ChunkPlanner.plan(text, natural = true).joinToString("") { it.text }.filterNot(Char::isWhitespace))
+    }
     @Test fun preservesAllNonWhitespace() {
         val text = "A long story, with a quiet opening. ".repeat(90) + "😳"
         val parts = ChunkPlanner.plan(text).toList()

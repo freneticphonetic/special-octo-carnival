@@ -34,7 +34,7 @@ class Playback(
     private data class SpeechKey(val book: String, val text: String, val voice: Int, val rate: Float)
     private val maxRecentFrames = 24_000 * 45
 
-    private fun streamCached(key: SpeechKey, emit: (SpeechChunk) -> Boolean) {
+    private fun streamCached(key: SpeechKey, cancelled: () -> Boolean, emit: (SpeechChunk) -> Boolean) {
         recent[key]?.let { cached ->
             for (chunk in cached) if (!emit(chunk)) break
             return
@@ -47,7 +47,7 @@ class Playback(
             if (frames <= maxRecentFrames && recording.size < 256) recording += part else complete = false
             emit(part).also { if (!it) complete = false }
         }
-        if (complete && frames in 1..maxRecentFrames && recording.lastOrNull()?.final == true) {
+        if (!cancelled() && complete && frames in 1..maxRecentFrames && recording.lastOrNull()?.final == true) {
             while (recent.isNotEmpty() && (recentFrames + frames > maxRecentFrames || recent.size >= 50)) {
                 val oldest = recent.entries.iterator()
                 recentFrames -= oldest.next().value.sumOf { it.pcm.samples.size }
@@ -106,7 +106,7 @@ class Playback(
                     var lastRate = 0
                     val spoken = spokenText(unit.text)
                     val key = SpeechKey(book.id, spoken, voice, 1f)
-                    streamCached(key) { part ->
+                    streamCached(key, session.cancelled::get) { part ->
                         if (part.pcm.rate > 0 && part.pcm.samples.isNotEmpty()) lastRate = part.pcm.rate
                         if (session.cancelled.get()) false else if (part.pcm.samples.isEmpty() && part.final) {
                             if (pauseMs == 0) offer(Packet.Mark(unit.next)) else true

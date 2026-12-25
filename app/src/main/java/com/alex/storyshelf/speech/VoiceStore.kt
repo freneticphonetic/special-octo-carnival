@@ -21,7 +21,7 @@ class VoiceStore(private val context: Context) {
         require(consent) { "Permission is required before importing a voice." }
         require(name.isNotBlank() && name.length <= 80 && text.isNotBlank() && text.length <= 2000)
         refresh()
-        val index = Voices.ids.size - Voices.STOCK_COUNT
+        val index = Voices.customCount
         require(index < 100) { "Voice limit reached." }
         val stage = File(root, ".staging").apply { deleteRecursively(); mkdirs() }
         try {
@@ -44,7 +44,7 @@ class VoiceStore(private val context: Context) {
         } finally { stage.deleteRecursively() }
     }
     fun reference(id: Int): ReferenceVoice {
-        val (bytes, transcript) = if (id < Voices.STOCK_COUNT) {
+        val (bytes, transcript) = if (Voices.isPreset(id)) {
             val base = "voice/references/$id"
             context.assets.open("$base.wav").use { it.readBytes() } to
                 context.assets.open("$base.txt").bufferedReader().use { it.readText() }

@@ -177,7 +177,7 @@ fun ReaderScreen(s: ReaderState, model: ReaderModel) {
             ReadingControls(s.options, s.font, model::options, model::font)
             HorizontalDivider()
             SectionHeading("Narration defaults")
-            Choice("Narrator", Voices.label(s.options.defaultVoice), Voices.ids.indices.toList(), Voices::label) {
+            Choice("Narrator", Voices.label(s.options.defaultVoice), Voices.available, Voices::label) {
                 model.options(s.options.copy(defaultVoice = it))
             }
             Action("Create custom voice") { voiceUri = null; voiceName = ""; voiceTranscript = ""; voiceConsent = false; dialog = "custom-voice" }
@@ -238,7 +238,7 @@ fun ReaderScreen(s: ReaderState, model: ReaderModel) {
             SectionHeading("Listening")
             val currentVoice = details.voice ?: s.options.defaultVoice
             val cadence = details.cadence ?: s.options.defaultCadence
-            Choice("Narrator", Voices.label(currentVoice), listOf(null) + Voices.ids.indices.toList(), { it?.let(Voices::label) ?: "Use global default" }) {
+            Choice("Narrator", Voices.label(currentVoice), listOf(null) + Voices.available, { it?.let(Voices::label) ?: "Use global default" }) {
                 model.bookNarration(book, details.copy(voice = it))
             }
             LabeledSlider("Playback speed", details.speed ?: s.options.defaultSpeed, 0.7f..1.5f, 7,

@@ -42,7 +42,7 @@ data class BookDetails(
             runCatching { decode(JSONObject(text)) }.getOrDefault(BookDetails())
 
         internal fun decode(j: JSONObject): BookDetails = BookDetails(
-            voice = j.optInt("voice", -1).takeIf { it in Voices.ids.indices },
+            voice = j.optInt("voice", -1).takeIf { it in Voices.available },
             speed = j.optDouble("speed").toFloat().takeIf { it in 0.7f..1.5f },
             cadence = Cadence.entries.firstOrNull { it.name == j.optString("cadence") },
             readingFont = j.optDouble("readingFont").toFloat().takeIf { it in 16f..36f },

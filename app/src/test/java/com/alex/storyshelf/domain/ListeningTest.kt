@@ -7,7 +7,9 @@ class ListeningTest {
     @Test fun naturalPassagesKeepParagraphBoundariesAndUtf16Positions() {
         val text = "“Well,” she said, “Dr. Vale knows.” Then 🚲 she left.\nThe hallway was still."
         val units = ChunkPlanner.plan(text, natural = true).toList()
-        assertEquals(listOf(text.substringBefore('\n'), text.substringAfter('\n')), units.map(Passage::text))
+        assertEquals(text.filterNot(Char::isWhitespace), units.joinToString("") { it.text }.filterNot(Char::isWhitespace))
+        assertTrue(units.first().text.length <= 56)
+        assertTrue(units.none { "\n" in it.text })
         units.forEach { assertEquals(it.text, text.substring(it.start, it.end).trimEnd()) }
     }
 
