@@ -17,7 +17,7 @@ sealed interface PlaybackEvent {
     data class Buffering(val active: Boolean) : PlaybackEvent
     data object ChapterTimerFinished : PlaybackEvent
     data object Finished : PlaybackEvent
-    data class Failed(val message: String) : PlaybackEvent
+    data class Failed(val message: String, val cause: Throwable? = null) : PlaybackEvent
 }
 
 /** One inference owner, continuous output, duration-bounded lookahead and sample-preserving pause. */
@@ -68,7 +68,7 @@ class Playback(
         data class Sound(val unit: NarrationUnit, val pcm: Pcm, val elapsed: Long, val first: Boolean, val final: Boolean) : Packet
         data class Mark(val position: Position) : Packet
         data object End : Packet
-        data class Error(val message: String) : Packet
+        data class Error(val cause: Throwable) : Packet
     }
     private data class Boundary(val frame: Long, val position: Position, val start: Boolean = false)
 
@@ -127,7 +127,7 @@ class Playback(
                     }
                 }
                 session.producerDone = true; offer(Packet.End)
-            } catch (t: Throwable) { session.producerDone = true; offer(Packet.Error(t.message ?: t.javaClass.simpleName)) }
+            } catch (t: Throwable) { session.producerDone = true; offer(Packet.Error(t)) }
         }
         audio.execute {
             var track: AudioOutput? = null
@@ -238,7 +238,7 @@ class Playback(
                             } else drySince = null
                             continue@loop
                         }
-                        is Packet.Error -> error(p.message)
+                        is Packet.Error -> throw p.cause
                         is Packet.Mark -> { boundaries.addLast(Boundary(written, p.position)); updateHead() }
                         Packet.End -> {
                             drain()
@@ -274,7 +274,7 @@ class Playback(
                         }
                     }
                 }
-            } catch (t: Throwable) { publish(PlaybackEvent.Failed(t.message ?: t.javaClass.simpleName)) }
+            } catch (t: Throwable) { publish(PlaybackEvent.Failed(t.message ?: t.javaClass.simpleName, t)) }
             finally { session.cancelled.set(true); track?.close() }
         }
     }

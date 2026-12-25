@@ -150,18 +150,21 @@ class OfflineTts(
         } else {
             newFromFile(config)
         }
+        check(ptr != 0L) { "Offline narrator initialization failed." }
     }
 
-    fun sampleRate() = getSampleRate(ptr)
+    private fun handle(): Long = ptr.also { check(it != 0L) { "Offline narrator is closed or unavailable." } }
 
-    fun numSpeakers() = getNumSpeakers(ptr)
+    fun sampleRate() = getSampleRate(handle())
+
+    fun numSpeakers() = getNumSpeakers(handle())
 
     fun generate(
         text: String,
         sid: Int = 0,
         speed: Float = 1.0f
     ): GeneratedAudio {
-        return generateImpl(ptr, text = text, sid = sid, speed = speed)
+        return generateImpl(handle(), text = text, sid = sid, speed = speed)
     }
 
     fun generateWithCallback(
@@ -170,20 +173,23 @@ class OfflineTts(
         speed: Float = 1.0f,
         callback: (samples: FloatArray) -> Int
     ): GeneratedAudio {
-        return generateWithCallbackImpl(
-            ptr,
+        val bridge = NativeAudioCallback(callback)
+        val audio = generateWithCallbackImpl(
+            handle(),
             text = text,
             sid = sid,
             speed = speed,
-            callback = callback
+            callback = bridge
         )
+        bridge.rethrowFailure()
+        return audio
     }
 
     fun generateWithConfig(
       text: String,
       config: GenerationConfig
     ): GeneratedAudio {
-        return generateWithConfigImpl(ptr, text, config, null)
+        return generateWithConfigImpl(handle(), text, config, null)
     }
 
     fun generateWithConfigAndCallback(
@@ -191,7 +197,10 @@ class OfflineTts(
         config: GenerationConfig,
         callback: (samples: FloatArray) -> Int
     ): GeneratedAudio {
-        return generateWithConfigImpl(ptr, text, config, callback)
+        val bridge = NativeAudioCallback(callback)
+        val audio = generateWithConfigImpl(handle(), text, config, bridge)
+        bridge.rethrowFailure()
+        return audio
     }
 
     fun allocate(assetManager: AssetManager? = null) {
@@ -201,6 +210,7 @@ class OfflineTts(
             } else {
                 newFromFile(config)
             }
+            check(ptr != 0L) { "Offline narrator initialization failed." }
         }
     }
 

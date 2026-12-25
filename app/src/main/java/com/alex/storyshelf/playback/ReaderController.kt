@@ -113,17 +113,27 @@ class ReaderController(
     }
 
     fun warm() {
+        if (closed) return
         mutable.update { it.copy(status = "Preparing offline voice…", notice = null) }
         playback.warm { result -> main.post {
             if (!closed) result.fold(
                 onSuccess = { n -> mutable.update {
                     it.copy(voiceCount = n, voice = Voices.validOrDefault(it.voice), status = "Offline voice ready")
                 } },
-                onFailure = { e -> mutable.update {
-                    it.copy(voiceCount = 0, status = "Voice unavailable", notice = e.message ?: "Voice initialization failed")
-                } }
+                onFailure = { e ->
+                    recordFailure("Voice initialization failed", e)
+                    mutable.update {
+                        it.copy(voiceCount = 0, status = "Voice unavailable", notice = e.message ?: "Voice initialization failed")
+                    }
+                }
             )
         } }
+    }
+
+    private fun recordFailure(event: String, error: Throwable) {
+        // Frames and exception type only: messages may contain publication text or paths.
+        val frames = error.stackTrace.take(12).joinToString("; ")
+        diagnostics.append("${java.time.Instant.now()} | ${BuildConfig.NARRATOR_LABEL} | $event | exception=${error.javaClass.name} frames=$frames\n")
     }
 
     private fun libraryOperation(error: String, action: suspend () -> Unit) {
@@ -410,7 +420,7 @@ class ReaderController(
             .map { it.type }.distinct().sorted().joinToString()
         val context = buildString {
             appendLine("STORYSHELF DIAGNOSTICS")
-            appendLine("Export schema: 2")
+            appendLine("Export schema: 3")
             appendLine("Exported local: $now")
             appendLine("Exported UTC: ${now.toInstant()}")
             appendLine("App: ${BuildConfig.VERSION_NAME} (build ${BuildConfig.VERSION_CODE})")
@@ -429,6 +439,7 @@ class ReaderController(
             appendLine("LIVE STATE")
             appendLine("Playing: ${s.playing}")
             appendLine("Voice count: ${s.voiceCount}")
+            appendLine("Narrator status: ${s.status}")
             appendLine("First PCM ms: ${s.pcmMs ?: "unavailable"}")
             appendLine("First heard ms: ${s.audioMs ?: "unavailable"}")
             appendLine("Last chunk RTF: ${s.rtf ?: "unavailable"}")
@@ -445,7 +456,7 @@ class ReaderController(
         }
         withContext(Dispatchers.IO) {
             val output = app.contentResolver.openOutputStream(uri, "wt") ?: error("Cannot write diagnostics")
-            output.bufferedWriter().use { it.write(context + DiagnosticFormat.history(diagnostics.read() + live.orEmpty())) }
+            output.bufferedWriter().use { it.write(context + ExitDiagnostics.report(app) + "\n" + DiagnosticFormat.history(diagnostics.read() + live.orEmpty())) }
         }
         mutable.update { it.copy(notice = "Diagnostics saved.") }
     }
@@ -556,6 +567,7 @@ class ReaderController(
                 }
                 is PlaybackEvent.Failed -> {
                     cancelTimer()
+                    event.cause?.let { recordFailure("Playback failure", it) }
                     stopPlayback("Playback failure")
                     mutable.update { it.copy(status = "Playback stopped", notice = event.message) }
                 }

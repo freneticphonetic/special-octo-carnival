@@ -134,7 +134,7 @@ fun ReaderScreen(s: ReaderState, model: ReaderModel) {
                     Column(Modifier.weight(1f).clickable(onClickLabel = "Listening player") { listen(playingBook) }.heightIn(min = 48.dp),
                         verticalArrangement = Arrangement.Center) {
                         Text(playingBook.title, maxLines = 2, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.titleSmall)
-                        Text("Listening player", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
+                        Text(if (s.voiceCount == 0) s.status else "Listening player", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
                     }
                     FilledTonalButton(model::toggle, enabled = s.voiceCount > 0) { Text(if (s.playing) "Pause" else "Resume") }
                 }
@@ -330,6 +330,9 @@ fun ReaderScreen(s: ReaderState, model: ReaderModel) {
         "diagnostics" -> DialogPanel("Advanced diagnostics", close) {
             Text(com.alex.storyshelf.BuildConfig.NARRATOR_LABEL)
             Text("Hardware execution unverified")
+            Text("Status: ${s.status}")
+            Text("Available voices: ${s.voiceCount}")
+            if (s.voiceCount == 0) Action("Retry narrator initialization") { model.warm() }
             Text("First PCM: ${s.pcmMs?.let { "$it ms" } ?: "Unavailable"}")
             Text("First heard audio: ${s.audioMs?.let { "$it ms" } ?: "Unavailable"}")
             Text("Last chunk ready RTF: ${s.rtf?.let { "%.2f".format(it) } ?: "Unavailable"}")

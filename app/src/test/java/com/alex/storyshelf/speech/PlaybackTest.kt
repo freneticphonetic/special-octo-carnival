@@ -38,6 +38,24 @@ private fun waitUntil(test: () -> Boolean) {
     while (!test()) { if (System.nanoTime() > end) error("Audio test timed out"); Thread.sleep(5) }
 }
 class PlaybackTest {
+    @Test fun synthesisFailureIsReportedWithItsOriginalCause() {
+        val failure = IllegalStateException("Voice callback failed")
+        val narrator = object : Narrator {
+            override fun warm() = 6
+            override fun generate(text: String, voice: Int, speed: Float): Pcm = throw failure
+            override fun close() {}
+        }
+        val events = CopyOnWriteArrayList<PlaybackEvent>()
+        val playback = Playback(narrator, { error("No audio should be opened") }, { System.nanoTime() / 1_000_000 })
+        try {
+            playback.play(book, Position(), 0, 1f) { events += it }
+            waitUntil { events.any { it is PlaybackEvent.Failed } }
+            val event = events.filterIsInstance<PlaybackEvent.Failed>().single()
+            assertSame(failure, event.cause)
+            assertEquals("Voice callback failed", event.message)
+            assertTrue(events.none { it is PlaybackEvent.Finished })
+        } finally { playback.close() }
+    }
     private val book = Book("page", "Page", "", listOf(Chapter("Page", "One bounded sentence.")))
     @Test fun pauseResumePreservesExactPcmAndDoesNotRegenerate() {
         val sink = ClockOutput(); val calls = AtomicInteger()
