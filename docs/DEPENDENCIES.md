@@ -1,15 +1,21 @@
-# Dependency intake and security
-NeuTTS source was retrieved for local inspection at 508ae30ef672c0c523365d1671fbbd29851ada4d. No upstream runtime or weights have been approved for redistribution.
+# Dependencies and provenance
 
-Candidate sources:
-- Readium: https://github.com/readium/kotlin-toolkit
-- Media3: https://github.com/androidx/media
-- NeuTTS: https://github.com/neuphonic/neutts
-- Existing StoryShelf: inspect authorized repository before porting.
-
-NeuTTS Mini 1 upstream documents Android ARM64 native builds, preset and cloned voices, streaming and word timing. Its NeuTTS Open License 1.1 is restricted, not presumed OSI-compatible. Gated model access and redistribution terms require explicit approval; do not accept terms or publish weights automatically. Audit runtime and model licenses separately.
-
-For each dependency record exact commit/version, source URL, SHA-256, license text, transitive dependencies, patches, acquisition date and verification result. Retain permitted source and artifacts in controlled local archives. No secrets or access tokens in Git or APK. Pin Gradle, SDK, NDK, CMake, native dependencies and model artifacts; avoid floating versions. Audit acquisition scripts before running, isolate downloads from offline builds, verify hashes, inspect native symbols and merged manifest, scan artifacts and record findings. Remove telemetry implementations rather than rely on opt-out flags. Review WebView, intents and backup behavior. Test network isolation both with connectivity enabled and in airplane mode. Maintain SBOM and notices before distribution. The existing MIT LICENSE applies to our original code; public visibility is not permission to reuse third-party code.
-
-## Self-contained checkout
-Prefer committing all required redistributable model weights, default voice assets, vendored source and native/library binaries directly to the repository when within GitHub's ordinary Git file-size limit (100 MiB per file) and practical repository limits. Do not exclude dependencies merely by extension. Keep private samples, credentials and generated outputs outside tracked paths. For assets that cannot be committed, document the exact licensing or size blocker, pinned hash and local provisioning procedure. Do not silently substitute downloads or Git LFS for a self-contained checkout. Aim for an offline build after cloning with the documented local toolchain installed; verify this before claiming it works.
+- Existing StoryShelf 0.4.1 source archive (Alexandria's Library), GPL-3.0;
+  reused Android reader, Compose UI, playback and tests. Original Carnival
+  implementation is retained in repository history, not included as a second engine.
+- sherpa-onnx v1.12.30: https://github.com/k2-fsa/sherpa-onnx/releases/tag/v1.12.30
+  Official Android release archive and matching upstream Kotlin binding; Apache-2.0
+  with third-party components, including eSpeak NG and ONNX Runtime. Prebuilt ARM64
+  JNI and ONNX Runtime libraries are packaged.
+- ZipVoice model: https://github.com/k2-fsa/ZipVoice ; development model weights
+  CC BY-NC 4.0; not cleared for commercial redistribution.
+  Model archive: https://github.com/k2-fsa/sherpa-onnx/releases/download/tts-models/sherpa-onnx-zipvoice-distill-int8-zh-en-emilia.tar.bz2
+  Vocos: https://github.com/k2-fsa/sherpa-onnx/releases/download/vocoder-models/vocos_24khz.onnx
+  Decoder split into 64 MiB files for GitHub. Reassembled locally during first launch.
+- Default references sourced from LibriSpeech (CC BY 4.0), speaker 1272,
+  utterance 1272-128104-0000, and speaker 211, from
+  https://huggingface.co/datasets/resproj007/librispeech_female .
+  Reference clips are development defaults, not assertions of individual endorsement.
+- jsoup 1.19.1: https://jsoup.org/ ; MIT, local parsing only.
+- AndroidX/Compose dependencies pinned in `gradle/libs.versions.toml`.
+- Prior MIT distribution for historical Carnival source remains available in history.

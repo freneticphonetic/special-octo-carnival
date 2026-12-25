@@ -1,1 +1,0 @@
-Gradle 8.11.1 wrapper generated from the official distribution, Apache 2.0. Wrapper JAR SHA-256: 2db75c40782f5e8ba1fc278a5574bab070adccb2d21ca5a6e5ed840888448046 (matched official published checksum). Distribution SHA-256 pinned in gradle-wrapper.properties. The original project MIT license does not replace Gradle's terms.
