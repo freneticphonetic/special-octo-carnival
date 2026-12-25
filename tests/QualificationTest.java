@@ -22,6 +22,26 @@ public class QualificationTest {
             java.nio.file.Files.writeString(model.toPath(),"tampered");
             try{ModelIntegrity.verify(model,sums);throw new AssertionError("tampered model accepted");}catch(IOException expected){}
         }finally{java.nio.file.Files.deleteIfExists(tmp.resolve("example.gguf"));java.nio.file.Files.deleteIfExists(tmp.resolve("SHA256SUMS"));java.nio.file.Files.deleteIfExists(tmp);}
-        System.out.println("PASS: lossless segmentation, PCM WAV decoding and model checksum validation");
+        java.util.List<String> ordered=java.util.List.of("one","two"," ","three");
+        var stop=new java.util.concurrent.atomic.AtomicBoolean();
+        var heard=new java.util.ArrayList<Integer>();
+        var completed=new java.util.ArrayList<Integer>();
+        NarrationQueue.run(ordered,1,stop,t->new float[]{1},(i,pcm)->{heard.add(i);return true;},completed::add);
+        if(!heard.equals(java.util.List.of(1,3))||!completed.equals(java.util.List.of(2,3,4)))throw new AssertionError("ordered resume");
+        heard.clear();completed.clear();
+        NarrationQueue.run(ordered,0,stop,t->new float[]{1},(i,pcm)->{heard.add(i);stop.set(true);return false;},completed::add);
+        if(!heard.equals(java.util.List.of(0))||!completed.isEmpty())throw new AssertionError("incomplete passage checkpointed");
+        stop.set(false);completed.clear();
+        try{NarrationQueue.run(ordered,0,stop,t->{throw new IOException("test");},(i,pcm)->true,completed::add);throw new AssertionError("synthesis failure lost");}catch(IllegalStateException expected){}
+        if(!completed.isEmpty())throw new AssertionError("failed synthesis checkpointed");
+        File idFile=File.createTempFile("carnival-id",".mtv");
+        try{
+            java.nio.file.Files.writeString(idFile.toPath(),"first");
+            String key=NarrationIdentity.key("text","transcript","en",idFile);
+            if(!key.equals(NarrationIdentity.key("text","transcript","en",idFile)))throw new AssertionError("unstable key");
+            java.nio.file.Files.writeString(idFile.toPath(),"second");
+            if(key.equals(NarrationIdentity.key("text","transcript","en",idFile)))throw new AssertionError("voice change not detected");
+        }finally{idFile.delete();}
+        System.out.println("PASS: lossless segmentation, PCM WAV decoding, model checksum validation, ordered prefetch, cancellation, resume and voice identity keys");
     }
 }
