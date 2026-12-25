@@ -11,3 +11,7 @@ Actual build/test results will be recorded below; no physical Android device ava
   actual Android network testing remains necessary.
 - Source manifest explicitly removes INTERNET and ACCESS_NETWORK_STATE.
 - Exact SHA-256 of all packaged model/runtime/reference assets: ASSET-SHA256SUMS.
+- Merged debug manifest inspected: only foreground service, media playback,
+  wake lock and app-specific non-exported receiver permission; no INTERNET
+  or ACCESS_NETWORK_STATE. Both packaged ARM64 libraries have 0x4000 ELF
+  load-segment alignment.

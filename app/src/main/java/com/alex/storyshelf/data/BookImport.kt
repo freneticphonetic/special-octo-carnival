@@ -46,9 +46,11 @@ object BookImport {
         val bytes = getInputStream(entry).use { input ->
             ByteArrayOutputStream().also { copyLimited(input, it, MAX_XML.toLong()) }.toByteArray()
         }
+        val raw = bytes.toString(Charsets.UTF_8)
+        require(!Regex("<!ENTITY|<!DOCTYPE[^>]*\\[", RegexOption.IGNORE_CASE).containsMatchIn(raw)) { "Unsupported XML entity declaration" }
         // Established HTML parser handles imperfect EPUB markup without executing scripts or fetching resources.
         return org.jsoup.helper.W3CDom().namespaceAware(true)
-            .fromJsoup(org.jsoup.Jsoup.parse(bytes.toString(Charsets.UTF_8))).documentElement
+            .fromJsoup(org.jsoup.Jsoup.parse(raw)).documentElement
     }
     private fun resolve(base: String, href: String): String {
         val uri = URI(href.replace(" ", "%20")); require(!uri.isAbsolute && uri.rawAuthority == null) { "External ebook resource" }

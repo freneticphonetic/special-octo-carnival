@@ -19,3 +19,10 @@
 - jsoup 1.19.1: https://jsoup.org/ ; MIT, local parsing only.
 - AndroidX/Compose dependencies pinned in `gradle/libs.versions.toml`.
 - Prior MIT distribution for historical Carnival source remains available in history.
+
+The complete source archive additionally contains the upstream sherpa-onnx
+v1.12.30 source tarball (SHA-256
+`d3374efc3bca2d34b79258c6174a42c674ee8415a7e9e182eb606bc1ebde4a1e`),
+downloadable from https://github.com/k2-fsa/sherpa-onnx/archive/refs/tags/v1.12.30.tar.gz .
+Second reference: dataset revision dd8e10c0fee7d8ebe00a62bb95371a6939819cd4,
+default/train row 48. Both references are resampled to 24 kHz signed PCM WAV.
