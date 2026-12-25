@@ -1,0 +1,25 @@
+# NeuTTS Mini 1 qualification — 0.1.0
+This is a foreground test harness, not a finished reader. The existing StoryShelf is unaffected.
+
+## Source evidence
+- NeuTTS checkout: https://github.com/neuphonic/neutts at 508ae30ef672c0c523365d1671fbbd29851ada4d.
+- ggml submodule: d9fe7bff3d2bf4d077e25c654486d02c321734aa.
+- Upstream runtime/scripts/get_models.sh pins model revision 0d00c58515ae2063ef41a9781a64005a0bab6ed0.
+- The runtime's CMake defaults enable usage counting; Android packaging includes a provider, Java sender and separate JNI telemetry probe. Merely disabling the provider is insufficient for our policy. Our build recipe replaces the counter implementation with no-op functions, forces the native telemetry default to -1 and URL to empty, and copies only the synthesis library and our bridge (not the upstream AAR or probe). The bridge rejects an enabled or nonempty-URL runtime before opening models.
+- Actual model manifest request returned HTTP 401; gated terms and authenticated access are required. No model or restricted runtime redistributed. The repository's existing MIT license governs our original code, not NeuTTS.
+
+## Build (local, after approval)
+Use JDK 17, Gradle 8.11.1, Android SDK platform 35, build tools 35.0.0, NDK r28+, CMake 3.20+ and a host compiler. Acquire the pinned NeuTTS source with its submodule, review its license and build-time ICU acquisition. Run `scripts/build-native.sh /path/to/neutts`, then `./gradlew :app:assembleDebug`. The native build is not yet verified. Gradle packaging rejects missing native libraries/data. Original MIT code can be compiled without weights with `./gradlew :app:compileDebugJavaWithJavac`. Host tests: `scripts/test-host.sh`. Models may be bundled under app/src/main/assets/models when redistribution is approved, or imported locally by the harness. Use the verified upstream checksum manifest when provisioning; the prototype filename validation is not a substitute for the final artifact trust policy.
+
+## Device procedure
+Install the debug build on ARM64. Import the exact authorized backbone, decoder and encoder GGUF files; import an authorized stock MTV profile and its exact transcript, or a PCM16 WAV voice recording and transcript. Select the language, create voice locally if needed and read the corpus. Repeat different passages with the same profile, record passage timing and listen for identity drift. The harness synthesizes bounded passages independently and refuses truncated audio; it does not yet prebuffer, stream, manage global voice persistence, provide a bookshelf, or do background playback. Stop is cooperative between synthesis calls. Custom samples are private and backup is disabled. No INTERNET permission. Production consent and profile management remain pending.
+
+## Qualification state
+Model quality, Android native link/build, device playback, security binary audit, thermal behavior and continuity are pending. No claim of a fully self-contained checkout until the allowed dependencies are included and a fresh offline build is demonstrated.
+
+## Initial verification (2026-12-25)
+- Host tests passed with Temurin JDK 17: lossless segmentation including surrogate pairs and PCM WAV decoding/rejection.
+- All four Java sources compiled directly against the installed Android 35 android.jar with javac 17.
+- C++ bridge and no-op telemetry replacement passed host g++ C++20 syntax checks against the actual pinned upstream header; bash scripts passed bash -n.
+- Gradle 8.11.1 and Google SDK platform/build tools 35 installed; Gradle compile task could not resolve AGP 8.7.3 plugin in this environment on first attempt. This is not a passing Android Gradle build.
+- Model acquisition blocked by HTTP 401; no native inference or speaker continuity test performed. No release APK built or signed.
