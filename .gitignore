@@ -33,3 +33,14 @@ google-services.json
 
 # Android Profiling
 *.hprof
+
+# Local model artifacts, voice samples and credentials
+.env
+.env.*
+*.gguf
+*.onnx
+*.mtv
+*.wav
+*.pcm
+*.aar
+models/local/
