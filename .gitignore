@@ -34,13 +34,17 @@ google-services.json
 # Android Profiling
 *.hprof
 
-# Local model artifacts, voice samples and credentials
+# Credentials and private local artifacts
 .env
 .env.*
-*.gguf
-*.onnx
-*.mtv
-*.wav
-*.pcm
-*.aar
-models/local/
+!.env.example
+/models/local/
+/voices/private/
+/voices/local/
+/tests/local/
+/cache/
+
+# Required redistributable models, preset voices, native libraries and
+# vendored dependencies are intentionally NOT ignored by file extension.
+# Commit approved assets within GitHub limits; never commit private samples,
+# secrets, or artifacts without redistribution permission.
