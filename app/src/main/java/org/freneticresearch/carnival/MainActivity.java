@@ -15,7 +15,7 @@ import java.util.concurrent.atomic.AtomicBoolean;
 
 /** Foreground-only qualification harness, not the finished reader. */
 public final class MainActivity extends Activity {
-    private static final String BACKBONE="neutts-backbone-q8_0.gguf", DECODER="neutts-decoder-q8_0.gguf", ENCODER="neutts-voice-encoder-q8_0.gguf";
+    private static final String BACKBONE="neutts-backbone-q8_0.gguf", DECODER="neutts-decoder-q8_0.gguf", ENCODER="neutts-voice-encoder-q8_0.gguf", SUMS="SHA256SUMS";
     private final ExecutorService worker=Executors.newSingleThreadExecutor();
     private final AtomicBoolean stopped=new AtomicBoolean(false);
     private final AtomicBoolean busy=new AtomicBoolean(false);
@@ -28,14 +28,14 @@ public final class MainActivity extends Activity {
         ScrollView scroll=new ScrollView(this); LinearLayout panel=new LinearLayout(this); panel.setOrientation(LinearLayout.VERTICAL); panel.setPadding(24,24,24,24); scroll.addView(panel); setContentView(scroll);
         TextView title=new TextView(this); title.setText("Carnival — single-engine qualification"); title.setTextSize(22); panel.addView(title);
         status=new TextView(this); panel.addView(status);
-        button(panel,"Import model files (GGUF)",1); button(panel,"Import existing voice profile (MTV)",2); button(panel,"Import authorized sample (PCM16 WAV)",3);
+        button(panel,"Import GGUF files and SHA256SUMS",1); button(panel,"Import existing voice profile (MTV)",2); button(panel,"Import authorized sample (PCM16 WAV)",3);
         transcript=field(panel,"Exact voice recording transcript", "");
         language=field(panel,"Voice/text language code","en");
         text=field(panel,"Narration corpus","The rain had ceased. A pale light fell across the garden.\n\n“I thought you had gone,” she said.");
         Button clone=new Button(this); clone.setText("Create voice locally"); panel.addView(clone); clone.setOnClickListener(v->run(true));
         Button play=new Button(this); play.setText("Read passages"); panel.addView(play); play.setOnClickListener(v->run(false));
         Button stop=new Button(this); stop.setText("Stop after current synthesis"); panel.addView(stop); stop.setOnClickListener(v->stopped.set(true));
-        show("Provisioning: import approved model files and voice profile, or a sample and transcript. No networking.");
+        show("Provisioning: import approved model files, authenticated SHA256SUMS and voice profile, or a sample and transcript. No networking.");
     }
     private EditText field(LinearLayout p,String hint,String value){EditText e=new EditText(this);e.setHint(hint);e.setText(value);p.addView(e);return e;}
     private void button(LinearLayout p,String label,int request){Button b=new Button(this);b.setText(label);p.addView(b);b.setOnClickListener(v->{if(busy.get())return; Intent i=new Intent(Intent.ACTION_OPEN_DOCUMENT).setType("*/*").addCategory(Intent.CATEGORY_OPENABLE); i.putExtra(Intent.EXTRA_ALLOW_MULTIPLE,request==1);startActivityForResult(i,request);});}
@@ -51,7 +51,7 @@ public final class MainActivity extends Activity {
     private void importFile(int request,Uri uri)throws IOException{
         File dst; long limit;
         if(request==1){String name=""; try(android.database.Cursor c=getContentResolver().query(uri,new String[]{OpenableColumns.DISPLAY_NAME},null,null,null)){if(c!=null&&c.moveToFirst())name=c.getString(0);}
-            if(!BACKBONE.equals(name)&&!DECODER.equals(name)&&!ENCODER.equals(name))throw new IOException("Unrecognized model filename"); dst=new File(root,name);limit=100L*1024*1024;
+            if(!BACKBONE.equals(name)&&!DECODER.equals(name)&&!ENCODER.equals(name)&&!SUMS.equals(name))throw new IOException("Unrecognized model filename"); dst=new File(root,name);limit=SUMS.equals(name)?1024*1024:100L*1024*1024;
         }else if(request==2){dst=voice;limit=2*1024*1024;}else if(request==3){dst=sample;limit=16_000_000;}else throw new IOException("Unknown import");
         File temp=new File(root,dst.getName()+".part");
         try {try(InputStream in=getContentResolver().openInputStream(uri);OutputStream out=new FileOutputStream(temp)){if(in==null)throw new IOException("Cannot open file");copy(in,out,limit);} if(!temp.renameTo(dst))throw new IOException("Cannot install imported file");}finally{temp.delete();}
@@ -62,7 +62,7 @@ public final class MainActivity extends Activity {
         else {try(InputStream in=getAssets().open(path);OutputStream out=new FileOutputStream(target)){copy(in,out,100L*1024*1024);}}
     }
     private String required(String filename)throws IOException{
-        File f=new File(root,filename); if(!f.isFile()){try{extract("models/"+filename,f);}catch(IOException e){f.delete();throw new IOException("Import "+filename,e);}}return f.getAbsolutePath();
+        File f=new File(root,filename); if(!f.isFile()){try{extract("models/"+filename,f);}catch(IOException e){f.delete();throw new IOException("Import "+filename,e);}}if(!SUMS.equals(filename))ModelIntegrity.verify(f,new File(required(SUMS)));return f.getAbsolutePath();
     }
     private void run(boolean cloning){
         if(!busy.compareAndSet(false,true))return;
