@@ -17,14 +17,24 @@ cp -a "$SOURCE/runtime" "$WORK/runtime"
 cp "$ROOT/scripts/telemetry-disabled.cpp" "$WORK/runtime/src/telemetry.cpp"
 export NEUTTS_TELEMETRY_DEFAULT=-1 NEUTTS_TELEMETRY_URL='' NEUTTS_OFFICIAL_BUILD=OFF
 export CC="${CC:-gcc}" CXX="${CXX:-g++}"
+# Keep the expensive ICU source/build cache outside the throwaway patched checkout.
+# A custom cache may also be supplied, e.g. for a verified offline rebuild.
+export ICU_WORK_DIR="${ICU_WORK_DIR:-$ROOT/cache/icu-78.3}"
+mkdir -p "$ICU_WORK_DIR"
+# Upstream detects a host cross-build configuration before checking if its tools finished.
+# Remove interrupted host configuration only; retain verified archives.
+if [[ ! -f "$ICU_WORK_DIR/linux-trimmed/BUILD.txt" && -f "$ICU_WORK_DIR/build/linux-trimmed/config/icucross.mk" && ! -f "$ICU_WORK_DIR/linux-trimmed/lib/libicudata.a" ]]; then
+  echo "Incomplete ICU host build in $ICU_WORK_DIR; finish it or remove its incomplete build/linux-trimmed directory" >&2
+  exit 1
+fi
 "$WORK/runtime/scripts/build_android.sh" --abi arm64-v8a --out "$WORK/out"
 BIN="$ANDROID_NDK/toolchains/llvm/prebuilt/linux-x86_64/bin"
 "$BIN/aarch64-linux-android26-clang++" -std=c++20 -shared -fPIC -O2 \
   -I"$WORK/out/include" "$ROOT/app/src/main/cpp/bridge.cpp" \
   -L"$WORK/out/libs/arm64-v8a" -lneutts -Wl,-z,defs -static-libstdc++ -o "$WORK/libcarnival.so"
-if strings "$WORK/out/libs/arm64-v8a/libneutts.so" | grep -F 'supabase.co' >/dev/null; then
-  echo "Unexpected telemetry endpoint in binary" >&2; exit 1
-fi
+mkdir "$WORK/audit"
+cp "$WORK/out/libs/arm64-v8a/libneutts.so" "$WORK/libcarnival.so" "$WORK/audit/"
+"$ROOT/scripts/audit-native.sh" "$WORK/audit"
 DEST="$ROOT/app/src/main/jniLibs/arm64-v8a"
 ASSETS="$ROOT/app/src/main/assets"
 mkdir -p "$DEST" "$ASSETS/neutts-licenses"
