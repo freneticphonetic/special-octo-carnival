@@ -48,3 +48,6 @@ google-services.json
 # vendored dependencies are intentionally NOT ignored by file extension.
 # Commit approved assets within GitHub limits; never commit private samples,
 # secrets, or artifacts without redistribution permission.
+
+.signing/
+*.p12
