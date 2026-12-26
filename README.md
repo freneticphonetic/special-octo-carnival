@@ -21,11 +21,13 @@ untouched. This is a development-signed build.
   media notification, audio focus, sleep timer and pitch-preserving playback controls.
 - Custom voice from an accurate transcript and short PCM WAV, after a consent confirmation.
 - No INTERNET permission, account, cloud fallback, analytics SDK or automatic downloads.
-  The model, native libraries and six named references are packaged in the app. Aster and Iris retain the two original reference speakers; four additional presets use offline Flite-generated synthetic references.
+  The model, native libraries and six named references are packaged in the app. Aster and Iris retain the two original reference speakers; Rowan, Sage and Linden use offline Flite-generated references; Wren uses the supplied synthetic voice comparison excerpt.
+- Direct, verified diagnostic saves to Downloads on Android 10+, with a shareable local fallback.
+- Off-thread warm-up and one prepared opening reused from the bounded PCM cache.
 - Established jsoup chapter parser; reused StoryShelf Compose/service architecture.
 
 ## Verification
-See [dependency provenance](docs/DEPENDENCIES.md) and [verification](docs/VERIFICATION.md).
+See [0.1.3 changes](docs/CARNIVAL-0.1.3.md), [dependency provenance](docs/DEPENDENCIES.md) and [current verification](docs/VERIFICATION-0.1.3.md).
 This is a development build, not a released or certified commercial distribution.
 Actual phone latency, extended speaker identity continuity and device playback must be tested.
 

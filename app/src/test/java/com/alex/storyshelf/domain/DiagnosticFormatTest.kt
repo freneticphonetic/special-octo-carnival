@@ -6,6 +6,12 @@ import java.time.Instant
 import java.time.ZoneId
 
 class DiagnosticFormatTest {
+    @Test fun preparedOpeningMetricIsPreservedWithOlderFields() {
+        val formatted = DiagnosticFormat.history("2026-12-25T23:00:00Z | ZipVoice · offline | Snapshot | session ms=100 first PCM ms=0 opening cached=true first heard ms=120")
+        assertTrue(formatted.contains("opening cached: true"))
+        assertTrue(formatted.contains("first PCM ms: 0"))
+        assertFalse(formatted.contains("Raw metrics:"))
+    }
     @Test fun filenameUsesLocalDateAndSeconds() {
         assertEquals("StoryShelf-diagnostics-2026-12-08_07-09-50.txt",
             DiagnosticFormat.filename(Instant.parse("2026-12-08T12:09:50Z"), ZoneId.of("America/New_York")))

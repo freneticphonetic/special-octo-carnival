@@ -5,7 +5,7 @@ object Voices {
     private val presets = linkedMapOf(
         0 to "Aster", 1 to "Iris",
         1000 to "Rowan (synthetic reference)", 1001 to "Sage (synthetic reference)",
-        1002 to "Linden (synthetic reference)", 1003 to "Wren (synthetic reference)"
+        1002 to "Linden (synthetic reference)", 1003 to "Wren"
     )
     @Volatile private var custom: List<String> = emptyList()
     const val STOCK_COUNT = 2 // Original custom-ID offset; never change.
