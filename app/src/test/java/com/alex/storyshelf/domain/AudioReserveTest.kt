@@ -16,7 +16,15 @@ class AudioReserveTest {
         assertTrue(reserve.targetMs > 12000)
         repeat(20) { reserve.starved() }
         assertEquals(30000, reserve.targetMs)
-        assertTrue(reserve.refillMs() in 1500..3000)
+        assertTrue(reserve.refillMs() in 2000..8000)
+    }
+    @Test fun refillCoversSlowChunkDeliveryAndPlaybackTempo() {
+        val reserve = AudioReserve()
+        reserve.produced(120000, 24000, 4000)
+        assertTrue(reserve.refillMs() >= 5000)
+        assertTrue(reserve.refillMs(1.5f) >= 7500)
+        reserve.produced(24000, 24000, 0)
+        assertTrue(reserve.refillMs() > 3000)
     }
     @Test fun shortLinesAreGroupedWithoutLosingTextOrOffsets() {
         val text = "First line.\n" + "Another small line.\n".repeat(40)

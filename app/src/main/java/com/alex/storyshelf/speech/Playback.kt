@@ -13,6 +13,7 @@ sealed interface PlaybackEvent {
     data class PassageStarted(val position: Position) : PlaybackEvent
     data class FirstPcm(val ms: Long) : PlaybackEvent
     data class FirstAudio(val ms: Long) : PlaybackEvent
+    data class OpeningCache(val hit: Boolean) : PlaybackEvent
     data class Stats(val rtf: Double, val underruns: Int, val queuedMs: Int, val refills: Int = 0, val heardMs: Long = 0) : PlaybackEvent
     data class Buffering(val active: Boolean) : PlaybackEvent
     data object ChapterTimerFinished : PlaybackEvent
@@ -32,6 +33,8 @@ class Playback(
     private val recent = LinkedHashMap<SpeechKey, List<SpeechChunk>>(16, 0.75f, true)
     private var recentFrames = 0
     private data class SpeechKey(val book: String, val text: String, val voice: Int, val rate: Float)
+    private class Preparation(val key: SpeechKey) { val cancelled = AtomicBoolean(false) }
+    @Volatile private var preparation: Preparation? = null
     private val maxRecentFrames = 24_000 * 45
 
     private fun streamCached(key: SpeechKey, cancelled: () -> Boolean, emit: (SpeechChunk) -> Boolean) {
@@ -81,14 +84,49 @@ class Playback(
         val session = active ?: return false
         return !session.cancelled.get() && session.paused.compareAndSet(true, false)
     }
-    fun stop() { active?.cancelled?.set(true); active = null }
+    fun stop() {
+        active?.cancelled?.set(true); active = null
+        preparation?.cancelled?.set(true); preparation = null
+    }
+
+    /** Prepare one short source-aligned opening, never a chapter or a second inference owner. */
+    fun prepare(
+        book: Book, from: Position, voice: Int, cadence: Cadence = Cadence.BASELINE,
+        pronunciation: Map<String, String> = emptyMap(), done: (Result<Boolean>) -> Unit = {}
+    ) {
+        if (active?.cancelled?.get() == false) return
+        val unit = speechPlan(book, from, cadence).firstOrNull()?.unit ?: return
+        val key = SpeechKey(book.id, Pronunciation.prepare(pronunciation)(unit.text), voice, 1f)
+        if (preparation?.let { it.key == key && !it.cancelled.get() } == true) return
+        preparation?.cancelled?.set(true)
+        val request = Preparation(key).also { preparation = it }
+        infer.execute {
+            if (request.cancelled.get() || active?.cancelled?.get() == false) {
+                if (preparation === request) preparation = null
+                done(Result.success(false))
+                return@execute
+            }
+            try {
+                streamCached(key, request.cancelled::get) { !request.cancelled.get() }
+                if (!request.cancelled.get()) done(Result.success(recent.containsKey(key)))
+            } catch (t: Throwable) {
+                if (!request.cancelled.get()) done(Result.failure(t))
+            } finally { if (preparation === request) preparation = null }
+        }
+    }
     fun play(
         book: Book, from: Position, voice: Int, speed: Float,
         cadence: Cadence = Cadence.BASELINE, pronunciation: Map<String, String> = emptyMap(),
         paragraphPauseMs: Int = cadence.paragraphMs, chapterPauseMs: Int = cadence.chapterMs,
         event: (PlaybackEvent) -> Unit
     ) {
-        stop(); val session = Session(clock()); active = session
+        // Let an already-running matching opening finish and enter the cache. Cancelling
+        // it here would discard its PCM and force the same inference again on Play.
+        active?.cancelled?.set(true)
+        val firstUnit = speechPlan(book, from, cadence).firstOrNull()?.unit
+        val opening = firstUnit?.let { SpeechKey(book.id, Pronunciation.prepare(pronunciation)(it.text), voice, 1f) }
+        if (preparation?.key != opening) { preparation?.cancelled?.set(true); preparation = null }
+        val session = Session(clock()); active = session
         val tempo = narrationTempo(speed, cadence)
         fun publish(e: PlaybackEvent) { if (!session.cancelled.get()) event(e) }
         fun offer(p: Packet): Boolean {
@@ -98,6 +136,7 @@ class Playback(
         infer.execute {
             try {
                 var firstAudio = true
+                var firstUnit = true
                 val spokenText = Pronunciation.prepare(pronunciation)
                 for ((unit, pauseMs) in speechPlan(book, from, cadence, paragraphPauseMs, chapterPauseMs)) {
                     while (!session.cancelled.get() && (session.paused.get() || session.reserve.readyMs() >= session.reserve.targetMs)) Thread.sleep(10)
@@ -106,6 +145,7 @@ class Playback(
                     var lastRate = 0
                     val spoken = spokenText(unit.text)
                     val key = SpeechKey(book.id, spoken, voice, 1f)
+                    if (firstUnit) { publish(PlaybackEvent.OpeningCache(recent.containsKey(key))); firstUnit = false }
                     streamCached(key, session.cancelled::get) { part ->
                         if (part.pcm.rate > 0 && part.pcm.samples.isNotEmpty()) lastRate = part.pcm.rate
                         if (session.cancelled.get()) false else if (part.pcm.samples.isEmpty() && part.final) {
@@ -229,7 +269,7 @@ class Playback(
                                 if (clock() - since >= 40) {
                                     tr.pause(); restart = true; refills++; session.reserve.starved()
                                     publish(PlaybackEvent.Buffering(true)); stats()
-                                    while (!session.cancelled.get() && !session.producerDone && session.queue.remainingCapacity() > 0 && session.reserve.readyMs() < session.reserve.refillMs()) {
+                                    while (!session.cancelled.get() && !session.producerDone && session.queue.remainingCapacity() > 0 && session.reserve.readyMs() < session.reserve.refillMs(tempo)) {
                                         waitForResume(); Thread.sleep(10)
                                     }
                                     drySince = null

@@ -6,6 +6,9 @@ import org.junit.Test
 import java.util.Collections
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.atomic.AtomicLong
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 
 /** Simulated bounded audio hardware, driven by wall time; no Android audio API shadow. */
 private open class ClockOutput(override val rate: Int = 1000) : AudioOutput {
@@ -38,6 +41,74 @@ private fun waitUntil(test: () -> Boolean) {
     while (!test()) { if (System.nanoTime() > end) error("Audio test timed out"); Thread.sleep(5) }
 }
 class PlaybackTest {
+    @Test fun preparedOpeningPlaysExactPcmWithoutAnotherInferenceOrAnEarlyAudioTrack() {
+        val calls = AtomicInteger(); val outputs = AtomicInteger(); val time = AtomicLong()
+        val pcm = ShortArray(150) { 1234 }; val sink = ClockOutput()
+        val narrator = object : Narrator {
+            override fun warm() = 6
+            override fun generate(text: String, voice: Int, speed: Float): Pcm {
+                calls.incrementAndGet(); time.addAndGet(3500); return Pcm(1000, pcm)
+            }
+            override fun close() {}
+        }
+        val playback = Playback(narrator, { outputs.incrementAndGet(); sink }, time::get)
+        val prepared = CountDownLatch(1); val events = CopyOnWriteArrayList<PlaybackEvent>()
+        try {
+            playback.prepare(book, Position(), 1003) { assertTrue(it.getOrThrow()); prepared.countDown() }
+            assertTrue(prepared.await(5, TimeUnit.SECONDS)); assertEquals(0, outputs.get())
+            playback.play(book, Position(), 1003, 1f) { events += it }
+            waitUntil { events.any { it is PlaybackEvent.Finished } }
+            assertEquals(1, calls.get())
+            assertTrue(events.contains(PlaybackEvent.OpeningCache(true)))
+            assertTrue(events.contains(PlaybackEvent.FirstPcm(0)))
+            assertArrayEquals(ShortArray(80) + pcm, sink.samples.toShortArray())
+        } finally { playback.close() }
+    }
+
+    @Test fun matchingInFlightPreparationFinishesOnceInsteadOfBeingDiscardedOnPlay() {
+        val started = CountDownLatch(1); val release = CountDownLatch(1); val calls = AtomicInteger()
+        val sink = ClockOutput(); val events = CopyOnWriteArrayList<PlaybackEvent>()
+        val narrator = object : Narrator {
+            override fun warm() = 6
+            override fun generate(text: String, voice: Int, speed: Float): Pcm {
+                calls.incrementAndGet(); started.countDown(); check(release.await(5, TimeUnit.SECONDS))
+                return Pcm(1000, ShortArray(100) { 222 })
+            }
+            override fun close() {}
+        }
+        val playback = Playback(narrator, { sink }, { System.nanoTime() / 1_000_000 })
+        try {
+            playback.prepare(book, Position(), 1003)
+            assertTrue(started.await(5, TimeUnit.SECONDS))
+            playback.play(book, Position(), 1003, 1f) { events += it }
+            release.countDown()
+            waitUntil { events.any { it is PlaybackEvent.Finished } }
+            assertEquals(1, calls.get())
+            assertTrue(events.contains(PlaybackEvent.OpeningCache(true)))
+        } finally { release.countDown(); playback.close() }
+    }
+
+    @Test fun changedVoiceNeverReusesThePreparedVoice() {
+        val voices = CopyOnWriteArrayList<Int>(); val prepared = CountDownLatch(1)
+        val sink = ClockOutput(); val events = CopyOnWriteArrayList<PlaybackEvent>()
+        val narrator = object : Narrator {
+            override fun warm() = 6
+            override fun generate(text: String, voice: Int, speed: Float): Pcm {
+                voices += voice; return Pcm(1000, ShortArray(100) { voice.toShort() })
+            }
+            override fun close() {}
+        }
+        val playback = Playback(narrator, { sink }, { System.nanoTime() / 1_000_000 })
+        try {
+            playback.prepare(book, Position(), 1003) { prepared.countDown() }
+            assertTrue(prepared.await(5, TimeUnit.SECONDS))
+            playback.play(book, Position(), 1, 1f) { events += it }
+            waitUntil { events.any { it is PlaybackEvent.Finished } }
+            assertEquals(listOf(1003, 1), voices.toList())
+            assertTrue(events.contains(PlaybackEvent.OpeningCache(false)))
+            assertArrayEquals(ShortArray(80) + ShortArray(100) { 1 }, sink.samples.toShortArray())
+        } finally { playback.close() }
+    }
     @Test fun synthesisFailureIsReportedWithItsOriginalCause() {
         val failure = IllegalStateException("Voice callback failed")
         val narrator = object : Narrator {

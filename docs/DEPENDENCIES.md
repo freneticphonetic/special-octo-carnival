@@ -28,3 +28,13 @@ Second reference: dataset revision dd8e10c0fee7d8ebe00a62bb95371a6939819cd4,
 default/train row 48. Both references are resampled to 24 kHz signed PCM WAV. Aster and Iris are application preset names, not the speakers’ personal names.
 
 Four additional reference clips are generated offline by FFmpeg’s Flite filter (CMU Flite 2.2): Rowan = awb, Sage = rms, Linden = kal16, Wren = slt. These are explicitly labeled synthetic references, not recordings of additional live speakers. See FLITE-NOTICE.txt. They are 24 kHz signed PCM WAV, using the original test sentence in the accompanying .txt files.
+
+## 0.1.3 update
+
+StoryShelf 0.5.5's actual source was inspected for warm-up, continuous playback
+and the dialogue-tail fix; see CARNIVAL-0.1.3.md for the source archive hash.
+Wren's earlier Flite slt reference is replaced by the authorized excerpt of the
+supplied synthetic voice comparison; Rowan/Sage/Linden remain Flite references.
+See WREN-0.1.3.md for the exact clip and transcript. No Android runtime dependency
+was added. Local faster-whisper 1.2.1 / Whisper base.en is development-only
+recognition tooling; neither is bundled or called by the app.

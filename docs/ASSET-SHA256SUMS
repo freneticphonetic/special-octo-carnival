@@ -367,8 +367,8 @@ a6ee6da98dc9e19091d8292ed0cea2bbe549d06a5930610c98e656247684c8b7  app/src/main/a
 f058fa3b704f9e89c55469cf4de7cbcfa2e6a0bbf8e66b9f574832c3b021f71f  app/src/main/assets/voice/references/1001.wav
 a6ee6da98dc9e19091d8292ed0cea2bbe549d06a5930610c98e656247684c8b7  app/src/main/assets/voice/references/1002.txt
 66720fb908d5b0a8e0f54b933fb4a3148ac4d74c1f36e098f6465a78338fc93f  app/src/main/assets/voice/references/1002.wav
-a6ee6da98dc9e19091d8292ed0cea2bbe549d06a5930610c98e656247684c8b7  app/src/main/assets/voice/references/1003.txt
-2fdab52c5503ec006cab0d354d04c526be89a18eb56fe708c8e66d11c8c76a60  app/src/main/assets/voice/references/1003.wav
+bd1b54cc6d16ce98c813053527c1e4512f7782fe64661283e864f7499dab263d  app/src/main/assets/voice/references/1003.txt
+bbf67d1d01a6b6d4842f42da0fbb865ae565a239faca94dfaef0b59e72cde16e  app/src/main/assets/voice/references/1003.wav
 ce98c1afc5f7a20c2484dffdd68a1fff0a4a2cc707328833750c4476c37cdbda  app/src/main/assets/voice/tokens.txt
 bcb3b970e384161c4d634f0bb9e999ff1c471b34c9bc0b1049a5014065ed3cc0  app/src/main/assets/voice/vocos_24khz.onnx
 e40f09d07dc53726b8bfbf48a7907673b8f86718a057655a62790a39874a7302  app/src/main/jniLibs/arm64-v8a/libonnxruntime.so
