@@ -134,7 +134,7 @@ fun ReaderScreen(s: ReaderState, model: ReaderModel) {
                     Column(Modifier.weight(1f).clickable(onClickLabel = "Listening player") { listen(playingBook) }.heightIn(min = 48.dp),
                         verticalArrangement = Arrangement.Center) {
                         Text(playingBook.title, maxLines = 2, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.titleSmall)
-                        Text("Listening player", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
+                        Text(if (s.voiceCount == 0) s.status else "Listening player", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
                     }
                     FilledTonalButton(model::toggle, enabled = s.voiceCount > 0) { Text(if (s.playing) "Pause" else "Resume") }
                 }
@@ -177,7 +177,7 @@ fun ReaderScreen(s: ReaderState, model: ReaderModel) {
             ReadingControls(s.options, s.font, model::options, model::font)
             HorizontalDivider()
             SectionHeading("Narration defaults")
-            Choice("Narrator", Voices.label(s.options.defaultVoice), Voices.ids.indices.toList(), Voices::label) {
+            Choice("Narrator", Voices.label(s.options.defaultVoice), Voices.available, Voices::label) {
                 model.options(s.options.copy(defaultVoice = it))
             }
             Action("Create custom voice") { voiceUri = null; voiceName = ""; voiceTranscript = ""; voiceConsent = false; dialog = "custom-voice" }
@@ -238,7 +238,7 @@ fun ReaderScreen(s: ReaderState, model: ReaderModel) {
             SectionHeading("Listening")
             val currentVoice = details.voice ?: s.options.defaultVoice
             val cadence = details.cadence ?: s.options.defaultCadence
-            Choice("Narrator", Voices.label(currentVoice), listOf(null) + Voices.ids.indices.toList(), { it?.let(Voices::label) ?: "Use global default" }) {
+            Choice("Narrator", Voices.label(currentVoice), listOf(null) + Voices.available, { it?.let(Voices::label) ?: "Use global default" }) {
                 model.bookNarration(book, details.copy(voice = it))
             }
             LabeledSlider("Playback speed", details.speed ?: s.options.defaultSpeed, 0.7f..1.5f, 7,
@@ -330,6 +330,9 @@ fun ReaderScreen(s: ReaderState, model: ReaderModel) {
         "diagnostics" -> DialogPanel("Advanced diagnostics", close) {
             Text(com.alex.storyshelf.BuildConfig.NARRATOR_LABEL)
             Text("Hardware execution unverified")
+            Text("Status: ${s.status}")
+            Text("Available voices: ${s.voiceCount}")
+            if (s.voiceCount == 0) Action("Retry narrator initialization") { model.warm() }
             Text("First PCM: ${s.pcmMs?.let { "$it ms" } ?: "Unavailable"}")
             Text("First heard audio: ${s.audioMs?.let { "$it ms" } ?: "Unavailable"}")
             Text("Last chunk ready RTF: ${s.rtf?.let { "%.2f".format(it) } ?: "Unavailable"}")

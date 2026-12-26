@@ -17,7 +17,7 @@ sealed interface PlaybackEvent {
     data class Buffering(val active: Boolean) : PlaybackEvent
     data object ChapterTimerFinished : PlaybackEvent
     data object Finished : PlaybackEvent
-    data class Failed(val message: String) : PlaybackEvent
+    data class Failed(val message: String, val cause: Throwable? = null) : PlaybackEvent
 }
 
 /** One inference owner, continuous output, duration-bounded lookahead and sample-preserving pause. */
@@ -34,7 +34,7 @@ class Playback(
     private data class SpeechKey(val book: String, val text: String, val voice: Int, val rate: Float)
     private val maxRecentFrames = 24_000 * 45
 
-    private fun streamCached(key: SpeechKey, emit: (SpeechChunk) -> Boolean) {
+    private fun streamCached(key: SpeechKey, cancelled: () -> Boolean, emit: (SpeechChunk) -> Boolean) {
         recent[key]?.let { cached ->
             for (chunk in cached) if (!emit(chunk)) break
             return
@@ -47,7 +47,7 @@ class Playback(
             if (frames <= maxRecentFrames && recording.size < 256) recording += part else complete = false
             emit(part).also { if (!it) complete = false }
         }
-        if (complete && frames in 1..maxRecentFrames && recording.lastOrNull()?.final == true) {
+        if (!cancelled() && complete && frames in 1..maxRecentFrames && recording.lastOrNull()?.final == true) {
             while (recent.isNotEmpty() && (recentFrames + frames > maxRecentFrames || recent.size >= 50)) {
                 val oldest = recent.entries.iterator()
                 recentFrames -= oldest.next().value.sumOf { it.pcm.samples.size }
@@ -68,7 +68,7 @@ class Playback(
         data class Sound(val unit: NarrationUnit, val pcm: Pcm, val elapsed: Long, val first: Boolean, val final: Boolean) : Packet
         data class Mark(val position: Position) : Packet
         data object End : Packet
-        data class Error(val message: String) : Packet
+        data class Error(val cause: Throwable) : Packet
     }
     private data class Boundary(val frame: Long, val position: Position, val start: Boolean = false)
 
@@ -106,7 +106,7 @@ class Playback(
                     var lastRate = 0
                     val spoken = spokenText(unit.text)
                     val key = SpeechKey(book.id, spoken, voice, 1f)
-                    streamCached(key) { part ->
+                    streamCached(key, session.cancelled::get) { part ->
                         if (part.pcm.rate > 0 && part.pcm.samples.isNotEmpty()) lastRate = part.pcm.rate
                         if (session.cancelled.get()) false else if (part.pcm.samples.isEmpty() && part.final) {
                             if (pauseMs == 0) offer(Packet.Mark(unit.next)) else true
@@ -127,7 +127,7 @@ class Playback(
                     }
                 }
                 session.producerDone = true; offer(Packet.End)
-            } catch (t: Throwable) { session.producerDone = true; offer(Packet.Error(t.message ?: t.javaClass.simpleName)) }
+            } catch (t: Throwable) { session.producerDone = true; offer(Packet.Error(t)) }
         }
         audio.execute {
             var track: AudioOutput? = null
@@ -238,7 +238,7 @@ class Playback(
                             } else drySince = null
                             continue@loop
                         }
-                        is Packet.Error -> error(p.message)
+                        is Packet.Error -> throw p.cause
                         is Packet.Mark -> { boundaries.addLast(Boundary(written, p.position)); updateHead() }
                         Packet.End -> {
                             drain()
@@ -274,7 +274,7 @@ class Playback(
                         }
                     }
                 }
-            } catch (t: Throwable) { publish(PlaybackEvent.Failed(t.message ?: t.javaClass.simpleName)) }
+            } catch (t: Throwable) { publish(PlaybackEvent.Failed(t.message ?: t.javaClass.simpleName, t)) }
             finally { session.cancelled.set(true); track?.close() }
         }
     }

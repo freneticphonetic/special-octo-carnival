@@ -1,19 +1,19 @@
-StoryShelf 0.1.1-work debug distribution
+StoryShelf Carnival 0.1.1 debug distribution
 
 This combined application includes eSpeak NG (GPLv3 or later). This debug
 distribution and its accompanying StoryShelf source are provided under GPLv3 or
 later, without warranty. Individual components retain their own licenses.
 
-sherpa-onnx 1.12.14: Apache License 2.0, Xiaomi Corporation and contributors.
-Kokoro v1.0 model: Apache License 2.0, hexgrad and contributors.
-ONNX Runtime 1.17.1: MIT, Microsoft Corporation and contributors.
+sherpa-onnx 1.12.30: Apache License 2.0, Xiaomi Corporation and contributors.
+ZipVoice-Distill INT8 model: CC BY-NC 4.0, ZipVoice contributors.
+LibriSpeech development references: CC BY 4.0. Additional synthetic references: CMU Flite; see FLITE-NOTICE.txt.
+ONNX Runtime: MIT, Microsoft Corporation and contributors.
 eSpeak NG: GPLv3 or later, eSpeak NG authors and contributors.
 AndroidX/Compose: Apache License 2.0, Android Open Source Project contributors.
 Kotlin: Apache License 2.0, JetBrains and contributors.
 
-Corresponding application source, build scripts, sherpa-onnx v1.12.14 source and
-the pinned eSpeak NG source snapshot are supplied in the accompanying StoryShelf
-source archive. See third_party/sources and docs/THIRD_PARTY.md there.
+Corresponding application source, build scripts, sherpa-onnx v1.12.30 source are supplied in the accompanying StoryShelf
+source archive. See third_party/sources and docs/DEPENDENCIES.md there.
 The native runtime is unmodified. Gradle/SDK are build-host tools, not app payloads.
 
 

@@ -28,11 +28,11 @@ object ChunkPlanner {
         while (at < text.length) {
             while (at < text.length && text[at].isWhitespace()) at++
             if (at == text.length) break
-            val max = if (first && !natural) 72 else 220
+            val max = if (first) 56 else 220
             val limit = (at + max).coerceAtMost(text.length)
             val sentenceEnd = sentences.following(at).let { if (it == BreakIterator.DONE) text.length else it }
             val paraEnd = text.indexOf('\n', at).let { if (it < 0) text.length else it }
-            var naturalEnd = if (first && !natural) minOf(sentenceEnd, paraEnd) else {
+            var naturalEnd = if (first) minOf(sentenceEnd, paraEnd) else {
                 var boundary = sentenceEnd
                 var best = if (boundary <= limit) boundary else -1
                 while (boundary < limit) {

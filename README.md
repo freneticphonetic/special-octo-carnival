@@ -8,7 +8,7 @@ Install the SDK platform and build-tools 35.0.0, then run:
 ```sh
 ./gradlew :app:assembleDebug :app:testDebugUnitTest
 ```
-The complete source archive includes the assets. If a checkout lacks large assets, the build-time staging script fetches hash-pinned upstream archives; the installed app never downloads them.
+The source includes the hash-pinned ZipVoice assets and native ARM64 runtime; verify with `sha256sum -c docs/ASSET-SHA256SUMS`. The build-time staging script supports recovery from an incomplete checkout; the installed app never downloads them.
 The ARM64 APK is written to `app/build/outputs/apk/debug/`. The app ID is
 `com.alex.storyshelf.carnival` so existing StoryShelf installations remain
 untouched. This is a development-signed build.
@@ -21,7 +21,7 @@ untouched. This is a development-signed build.
   media notification, audio focus, sleep timer and pitch-preserving playback controls.
 - Custom voice from an accurate transcript and short PCM WAV, after a consent confirmation.
 - No INTERNET permission, account, cloud fallback, analytics SDK or automatic downloads.
-  The model, native libraries and two references are packaged in the app.
+  The model, native libraries and six named references are packaged in the app. Aster and Iris retain the two original reference speakers; four additional presets use offline Flite-generated synthetic references.
 - Established jsoup chapter parser; reused StoryShelf Compose/service architecture.
 
 ## Verification

@@ -113,17 +113,27 @@ class ReaderController(
     }
 
     fun warm() {
+        if (closed) return
         mutable.update { it.copy(status = "Preparing offline voice…", notice = null) }
         playback.warm { result -> main.post {
             if (!closed) result.fold(
                 onSuccess = { n -> mutable.update {
-                    it.copy(voiceCount = n, voice = it.voice.coerceIn(0, (n - 1).coerceAtLeast(0)), status = "Offline voice ready")
+                    it.copy(voiceCount = n, voice = Voices.validOrDefault(it.voice), status = "Offline voice ready")
                 } },
-                onFailure = { e -> mutable.update {
-                    it.copy(voiceCount = 0, status = "Voice unavailable", notice = e.message ?: "Voice initialization failed")
-                } }
+                onFailure = { e ->
+                    recordFailure("Voice initialization failed", e)
+                    mutable.update {
+                        it.copy(voiceCount = 0, status = "Voice unavailable", notice = e.message ?: "Voice initialization failed")
+                    }
+                }
             )
         } }
+    }
+
+    private fun recordFailure(event: String, error: Throwable) {
+        // Frames and exception type only: messages may contain publication text or paths.
+        val frames = error.stackTrace.take(12).joinToString("; ")
+        diagnostics.append("${java.time.Instant.now()} | ${BuildConfig.NARRATOR_LABEL} | $event | exception=${error.javaClass.name} frames=$frames\n")
     }
 
     private fun libraryOperation(error: String, action: suspend () -> Unit) {
@@ -258,7 +268,7 @@ class ReaderController(
 
     fun voice(value: Int) {
         val book = state.value.viewing ?: state.value.book ?: return
-        if (value in Voices.ids.indices) bookNarration(book, bookDetails(book).copy(voice = value))
+        if (value in Voices.available) bookNarration(book, bookDetails(book).copy(voice = value))
     }
 
     fun speed(value: Float) {
@@ -329,7 +339,7 @@ class ReaderController(
         mutable.update { it.copy(sleep = null) }
     }
 
-    private fun defaultVoice() = settings.getInt("voice", 0).coerceIn(Voices.ids.indices)
+    private fun defaultVoice() = Voices.validOrDefault(settings.getInt("voice", 0))
     private fun defaultSpeed() = settings.getFloat("speed", 1f).takeIf { it in 0.7f..1.5f } ?: 1f
 
     private fun loadOptions() = ReaderOptions(
@@ -410,7 +420,7 @@ class ReaderController(
             .map { it.type }.distinct().sorted().joinToString()
         val context = buildString {
             appendLine("STORYSHELF DIAGNOSTICS")
-            appendLine("Export schema: 2")
+            appendLine("Export schema: 3")
             appendLine("Exported local: $now")
             appendLine("Exported UTC: ${now.toInstant()}")
             appendLine("App: ${BuildConfig.VERSION_NAME} (build ${BuildConfig.VERSION_CODE})")
@@ -429,6 +439,7 @@ class ReaderController(
             appendLine("LIVE STATE")
             appendLine("Playing: ${s.playing}")
             appendLine("Voice count: ${s.voiceCount}")
+            appendLine("Narrator status: ${s.status}")
             appendLine("First PCM ms: ${s.pcmMs ?: "unavailable"}")
             appendLine("First heard ms: ${s.audioMs ?: "unavailable"}")
             appendLine("Last chunk RTF: ${s.rtf ?: "unavailable"}")
@@ -445,7 +456,7 @@ class ReaderController(
         }
         withContext(Dispatchers.IO) {
             val output = app.contentResolver.openOutputStream(uri, "wt") ?: error("Cannot write diagnostics")
-            output.bufferedWriter().use { it.write(context + DiagnosticFormat.history(diagnostics.read() + live.orEmpty())) }
+            output.bufferedWriter().use { it.write(context + ExitDiagnostics.report(app) + "\n" + DiagnosticFormat.history(diagnostics.read() + live.orEmpty())) }
         }
         mutable.update { it.copy(notice = "Diagnostics saved.") }
     }
@@ -523,7 +534,7 @@ class ReaderController(
         val cadence = preferences.cadence ?: s.options.defaultCadence
         val paragraphPause = if (cadence == Cadence.BASELINE) 0 else preferences.paragraphPauseMs ?: cadence.paragraphMs
         val chapterPause = if (cadence == Cadence.BASELINE) 0 else preferences.chapterPauseMs ?: cadence.chapterMs
-        sessionNarration = " voice ID=${Voices.ids[s.voice]} requested speed=${s.speed} cadence=${cadence.name}" +
+        sessionNarration = " voice ID=${Voices.id(s.voice)} requested speed=${s.speed} cadence=${cadence.name}" +
             " effective tempo=${narrationTempo(s.speed, cadence)} synthesis rate=1.0 pitch ratio=1.0" +
             " paragraph pause ms=$paragraphPause chapter pause ms=$chapterPause"
         playback.play(book, s.position, s.voice, s.speed, cadence, pronunciation,
@@ -556,6 +567,7 @@ class ReaderController(
                 }
                 is PlaybackEvent.Failed -> {
                     cancelTimer()
+                    event.cause?.let { recordFailure("Playback failure", it) }
                     stopPlayback("Playback failure")
                     mutable.update { it.copy(status = "Playback stopped", notice = event.message) }
                 }

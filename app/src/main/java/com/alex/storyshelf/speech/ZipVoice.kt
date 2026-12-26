@@ -50,16 +50,40 @@ class ZipVoice(private val context: Context) : Narrator {
     override fun warm(): Int {
         ensure()
         voices.refresh()
-        generate("Ready.", 0, 1f)
         return Voices.ids.size
     }
-    override fun generate(text: String, voice: Int, speed: Float): Pcm {
+    private fun config(voice: Int, speed: Float): GenerationConfig {
         val ref = references.getOrPut(voice) { voices.reference(voice) }
-        val audio = ensure().generateWithConfig(text, GenerationConfig(
+        return GenerationConfig(
             referenceAudio = ref.samples, referenceSampleRate = ref.rate, referenceText = ref.transcript,
-            speed = speed, numSteps = 4, silenceScale = 0.2f))
+            speed = speed, numSteps = 4, silenceScale = 1f,
+            extra = mapOf("max_char_in_sentence" to "100", "min_char_in_sentence" to "30"))
+    }
+    override fun generate(text: String, voice: Int, speed: Float): Pcm {
+        val audio = ensure().generateWithConfig(text, config(voice, speed))
         require(audio.samples.isNotEmpty() && audio.sampleRate > 0) { "Voice returned empty audio." }
         return Pcm(audio.sampleRate, pcm16(audio.samples))
+    }
+    override fun stream(text: String, voice: Int, speed: Float, emit: (SpeechChunk) -> Boolean) {
+        val tts = ensure()
+        val rate = tts.sampleRate()
+        var emitted = false
+        var cancelled = false
+        val result = tts.generateWithConfigAndCallback(text, config(voice, speed)) { samples ->
+            if (samples.isNotEmpty()) {
+                emitted = true
+                if (!emit(SpeechChunk(Pcm(rate, pcm16(samples)), false))) cancelled = true
+            }
+            if (cancelled) 0 else 1
+        }
+        if (cancelled) return
+        // The native callback is sentence-granular; do not emit its returned aggregate twice.
+        if (!emitted && result.samples.isNotEmpty()) {
+            emitted = true
+            if (!emit(SpeechChunk(Pcm(result.sampleRate, pcm16(result.samples)), false))) return
+        }
+        check(emitted) { "Voice returned empty audio." }
+        emit(SpeechChunk(Pcm(rate, ShortArray(0)), true))
     }
     override fun close() { engine?.free(); engine = null; references.clear() }
 }

@@ -13,7 +13,7 @@ with tempfile.TemporaryDirectory() as tmp:
     c=s.OfflineTtsConfig(model=s.OfflineTtsModelConfig(zipvoice=z,num_threads=4,provider='cpu'),max_num_sentences=1)
     assert c.validate()
     t=s.OfflineTts(c)
-    for i in range(2):
+    for i in (0, 1, 1000, 1001, 1002, 1003):
         with wave.open(str(root/'references'/f'{i}.wav'),'rb') as w:
             rate=w.getframerate(); a=np.frombuffer(w.readframes(w.getnframes()),dtype='<i2').astype(np.float32)/32768
         g=s.GenerationConfig();g.reference_audio=a.tolist();g.reference_sample_rate=rate;g.reference_text=(root/'references'/f'{i}.txt').read_text();g.num_steps=4
