@@ -67,6 +67,9 @@ class ReaderController(
     private var timer: Job? = null
     private var synthesisStart = 0L
     private var maximumRtf = 0.0
+    private val renderRtfs = ArrayDeque<Double>()
+    private var renderCount = 0L
+    private var renderTotal = 0.0
     private var bufferSince: Long? = null
     private var bufferMs = 0L
     private var pauseSince: Long? = null
@@ -525,7 +528,7 @@ class ReaderController(
         val s = state.value
         return "${java.time.Instant.now()} | ${BuildConfig.NARRATOR_LABEL} | $reason | " +
             "session ms=${SystemClock.elapsedRealtime() - synthesisStart} hardware execution=unverified " +
-            "first PCM ms=${s.pcmMs} opening cached=${s.openingCached} first heard ms=${s.audioMs} max observed chunk RTF=$maximumRtf " +
+            "first PCM ms=${s.pcmMs} opening cached=${s.openingCached} first heard ms=${s.audioMs} max observed chunk RTF=$maximumRtf mean chunk RTF=${if (renderCount > 0) renderTotal / renderCount else 0.0} recent median chunk RTF=${renderRtfs.sorted().let { if (it.isEmpty()) 0.0 else it[it.size / 2] }} rendered chunks=$renderCount " +
             "heard source ms=$heardMs underruns=${s.underruns} refills=${s.refills} " +
             "buffering ms=${bufferMs + (bufferSince?.let { SystemClock.elapsedRealtime() - it } ?: 0L)} paused ms=${pauseMs + (pauseSince?.let { SystemClock.elapsedRealtime() - it } ?: 0L)} thermal peak sampled=$peakThermal thermal start=$thermalStart thermal end=${thermal()} queued source ms=${s.queuedMs}$sessionNarration\n"
     }
@@ -570,6 +573,7 @@ class ReaderController(
         library.select(book)
         synthesisStart = SystemClock.elapsedRealtime().coerceAtLeast(1)
         maximumRtf = 0.0
+        renderRtfs.clear(); renderCount = 0; renderTotal = 0.0
         bufferSince = null; bufferMs = 0; pauseSince = null; pauseMs = 0; lastEnvironmentSample = 0; peakThermal = 0
         sampleEnvironment()
         heardMs = 0
@@ -593,6 +597,13 @@ class ReaderController(
                 is PlaybackEvent.FirstPcm -> mutable.update { it.copy(pcmMs = event.ms, status = if (it.playing) "Starting audio…" else it.status) }
                 is PlaybackEvent.OpeningCache -> mutable.update { it.copy(openingCached = event.hit) }
                 is PlaybackEvent.FirstAudio -> mutable.update { it.copy(audioMs = event.ms, status = if (it.playing) "Reading aloud" else it.status) }
+                is PlaybackEvent.Render -> {
+                    val rtf = event.elapsedMs.toDouble() * event.rate / (event.frames * 1000.0)
+                    renderCount++; renderTotal += rtf
+                    if (renderRtfs.size >= 1024) renderRtfs.removeFirst()
+                    renderRtfs.addLast(rtf)
+                    maximumRtf = maxOf(maximumRtf, rtf)
+                }
                 is PlaybackEvent.Stats -> {
                     sampleEnvironment()
                     maximumRtf = maxOf(maximumRtf, event.rtf)
