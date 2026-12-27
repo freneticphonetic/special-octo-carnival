@@ -42,6 +42,7 @@ data class ReaderState(
     val busy: Boolean = true, val playing: Boolean = false, val status: String = "Preparing offline voice…",
     val voiceCount: Int = 0, val voice: Int = 0, val speed: Float = 1f, val font: Float = 20f,
     val notice: String? = null, val pcmMs: Long? = null, val audioMs: Long? = null,
+    val openingCached: Boolean = false,
     val rtf: Double? = null, val underruns: Int = 0, val queuedMs: Int = 0, val refills: Int = 0,
     val viewing: Book? = null, val viewingPosition: Position = Position(), val hasSession: Boolean = false,
     val options: ReaderOptions = ReaderOptions(), val details: Map<String, BookDetails> = emptyMap(),
@@ -99,6 +100,8 @@ class ReaderModel(private val app: Application) : AndroidViewModel(app) {
     fun options(options: ReaderOptions) { controller?.options(options) }
     fun backup(uri: Uri, restore: Boolean) { controller?.backup(uri, restore) }
     fun exportDiagnostics(uri: Uri) { controller?.exportDiagnostics(uri) }
+    fun saveDiagnostics() { controller?.exportDiagnostics() }
+    fun shareDiagnostics() { controller?.shareDiagnostics() }
     fun exportOriginal(book: Book, uri: Uri) { controller?.exportOriginal(book, uri) }
     fun chapter(index: Int) { controller?.seekViewed(Position(index, 0)) }
     fun voice(value: Int) { controller?.voice(value) }

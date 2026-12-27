@@ -50,6 +50,8 @@ class ZipVoice(private val context: Context) : Narrator {
     override fun warm(): Int {
         ensure()
         voices.refresh()
+        // Prime the native inference kernels off the audio/UI thread, as in StoryShelf 0.5.5.
+        generate("Ready.", 0, 1f)
         return Voices.ids.size
     }
     private fun config(voice: Int, speed: Float): GenerationConfig {
@@ -60,16 +62,20 @@ class ZipVoice(private val context: Context) : Narrator {
             extra = mapOf("max_char_in_sentence" to "100", "min_char_in_sentence" to "30"))
     }
     override fun generate(text: String, voice: Int, speed: Float): Pcm {
-        val audio = ensure().generateWithConfig(text, config(voice, speed))
+        val input = spokenInput(text)
+        if (!hasSpokenContent(input)) return Pcm(24_000, ShortArray(0))
+        val audio = ensure().generateWithConfig(input, config(voice, speed))
         require(audio.samples.isNotEmpty() && audio.sampleRate > 0) { "Voice returned empty audio." }
         return Pcm(audio.sampleRate, pcm16(audio.samples))
     }
     override fun stream(text: String, voice: Int, speed: Float, emit: (SpeechChunk) -> Boolean) {
+        val input = spokenInput(text)
+        if (!hasSpokenContent(input)) { emit(SpeechChunk(Pcm(24_000, ShortArray(0)), true)); return }
         val tts = ensure()
         val rate = tts.sampleRate()
         var emitted = false
         var cancelled = false
-        val result = tts.generateWithConfigAndCallback(text, config(voice, speed)) { samples ->
+        val result = tts.generateWithConfigAndCallback(input, config(voice, speed)) { samples ->
             if (samples.isNotEmpty()) {
                 emitted = true
                 if (!emit(SpeechChunk(Pcm(rate, pcm16(samples)), false))) cancelled = true

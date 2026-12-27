@@ -15,6 +15,7 @@ import android.os.SystemClock
 import androidx.core.content.ContextCompat
 import com.alex.storyshelf.BuildConfig
 import com.alex.storyshelf.data.BookDetails
+import com.alex.storyshelf.data.DiagnosticExport
 import com.alex.storyshelf.data.Library
 import com.alex.storyshelf.data.ShelfArchive
 import com.alex.storyshelf.domain.*
@@ -97,6 +98,7 @@ class ReaderController(
                         notice = if (library.damagedEntries == 0) null
                             else "${library.damagedEntries} damaged library records were skipped.")
                 }
+                prepareOpening()
             } catch (e: Exception) {
                 mutable.update { it.copy(busy = false, notice = e.message ?: "Library error") }
             }
@@ -119,7 +121,7 @@ class ReaderController(
             if (!closed) result.fold(
                 onSuccess = { n -> mutable.update {
                     it.copy(voiceCount = n, voice = Voices.validOrDefault(it.voice), status = "Offline voice ready")
-                } },
+                }; prepareOpening() },
                 onFailure = { e ->
                     recordFailure("Voice initialization failed", e)
                     mutable.update {
@@ -134,6 +136,20 @@ class ReaderController(
         // Frames and exception type only: messages may contain publication text or paths.
         val frames = error.stackTrace.take(12).joinToString("; ")
         diagnostics.append("${java.time.Instant.now()} | ${BuildConfig.NARRATOR_LABEL} | $event | exception=${error.javaClass.name} frames=$frames\n")
+    }
+
+    private fun prepareOpening(book: Book? = state.value.viewing ?: state.value.book) {
+        val s = state.value
+        if (book == null || s.playing || s.voiceCount <= 0) return
+        val preference = bookDetails(book)
+        val position = if (s.book?.id == book.id) s.position else if (s.viewing?.id == book.id) s.viewingPosition else library.position(book)
+        val pronunciation = runCatching {
+            Pronunciation.parse(s.options.pronunciation) + Pronunciation.parse(preference.pronunciation)
+        }.getOrDefault(emptyMap())
+        playback.prepare(book, position, preference.voice ?: defaultVoice(),
+            preference.cadence ?: s.options.defaultCadence, pronunciation) { result ->
+            result.exceptionOrNull()?.let { recordFailure("Opening preparation failed", it) }
+        }
     }
 
     private fun libraryOperation(error: String, action: suspend () -> Unit) {
@@ -177,6 +193,7 @@ class ReaderController(
         details(book, bookDetails(book).copy(opened = System.currentTimeMillis()))
         mutable.update { it.copy(viewing = book, viewingPosition = position, notice = null) }
         if (previous.book == null || !previous.hasSession) activate(book)
+        prepareOpening(book)
     }
 
     fun activate(book: Book) {
@@ -189,6 +206,7 @@ class ReaderController(
         val position = if (before.viewing?.id == book.id) before.viewingPosition else library.position(book)
         mutable.update { it.copy(book = book, position = position, hasSession = false, speed = preference.speed ?: defaultSpeed(),
             voice = preference.voice ?: defaultVoice(), status = if (it.voiceCount > 0) "Offline voice ready" else it.status) }
+        prepareOpening(book)
     }
 
     fun shelf() {
@@ -231,7 +249,7 @@ class ReaderController(
         stopPlayback("Position changed")
         interruptedAt = null
         cursor(p)
-        if (before.playing) play()
+        if (before.playing) play() else prepareOpening()
     }
 
     fun chapter(index: Int) {
@@ -289,7 +307,7 @@ class ReaderController(
         if (active) stopPlayback("Narration settings changed")
         details(book, value.copy(visits = before.visits, bookmarks = before.bookmarks, completed = before.completed, opened = before.opened))
         if (active) mutable.update { it.copy(voice = value.voice ?: defaultVoice(), speed = value.speed ?: defaultSpeed()) }
-        if (was) play()
+        if (was) play() else prepareOpening(book)
     }
 
     fun bookmark(book: Book, name: String) {
@@ -370,7 +388,7 @@ class ReaderController(
             .putInt("voice", value.defaultVoice).putFloat("speed", value.defaultSpeed)
             .putString("cadence", value.defaultCadence.name).apply()
         mutable.update { it.copy(options = value, voice = preference?.voice ?: value.defaultVoice, speed = preference?.speed ?: value.defaultSpeed) }
-        if (affectsNarration && before.playing) play()
+        if (affectsNarration && before.playing) play() else if (affectsNarration) prepareOpening()
     }
 
     fun font(value: Float) {
@@ -412,7 +430,7 @@ class ReaderController(
         mutable.update { it.copy(notice = "Original publication exported.") }
     }
 
-    fun exportDiagnostics(uri: Uri) = libraryOperation("Could not export diagnostics") {
+    fun exportDiagnostics(uri: Uri? = null) = libraryOperation("Could not export diagnostics") {
         val live = summary("Snapshot")
         val s = state.value
         val now = java.time.ZonedDateTime.now()
@@ -420,7 +438,7 @@ class ReaderController(
             .map { it.type }.distinct().sorted().joinToString()
         val context = buildString {
             appendLine("STORYSHELF DIAGNOSTICS")
-            appendLine("Export schema: 3")
+            appendLine("Export schema: 4")
             appendLine("Exported local: $now")
             appendLine("Exported UTC: ${now.toInstant()}")
             appendLine("App: ${BuildConfig.VERSION_NAME} (build ${BuildConfig.VERSION_CODE})")
@@ -442,6 +460,7 @@ class ReaderController(
             appendLine("Narrator status: ${s.status}")
             appendLine("First PCM ms: ${s.pcmMs ?: "unavailable"}")
             appendLine("First heard ms: ${s.audioMs ?: "unavailable"}")
+            appendLine("Opening reused from prepared PCM: ${s.openingCached}")
             appendLine("Last chunk RTF: ${s.rtf ?: "unavailable"}")
             appendLine("Queued source audio ms: ${s.queuedMs}")
             appendLine("Underruns: ${s.underruns}")
@@ -454,11 +473,16 @@ class ReaderController(
             appendLine("Tempo, pitch ratio and synthesis rate are requested settings, not acoustic measurements.")
             appendLine()
         }
-        withContext(Dispatchers.IO) {
-            val output = app.contentResolver.openOutputStream(uri, "wt") ?: error("Cannot write diagnostics")
-            output.bufferedWriter().use { it.write(context + ExitDiagnostics.report(app) + "\n" + DiagnosticFormat.history(diagnostics.read() + live.orEmpty())) }
+        val receipt = withContext(Dispatchers.IO) {
+            val report = context + ExitDiagnostics.report(app) + "\n" + DiagnosticFormat.history(diagnostics.read() + live.orEmpty())
+            DiagnosticExport(app).save(report, uri)
         }
-        mutable.update { it.copy(notice = "Diagnostics saved.") }
+        mutable.update { it.copy(notice = receipt) }
+    }
+
+    fun shareDiagnostics() {
+        runCatching { DiagnosticExport(app).share() }
+            .onFailure { error -> mutable.update { it.copy(notice = error.message ?: "Cannot share diagnostics.") } }
     }
 
     fun dismiss() { mutable.update { it.copy(notice = null) } }
@@ -482,7 +506,7 @@ class ReaderController(
         val s = state.value
         return "${java.time.Instant.now()} | ${BuildConfig.NARRATOR_LABEL} | $reason | " +
             "session ms=${SystemClock.elapsedRealtime() - synthesisStart} hardware execution=unverified " +
-            "first PCM ms=${s.pcmMs} first heard ms=${s.audioMs} max observed chunk RTF=$maximumRtf " +
+            "first PCM ms=${s.pcmMs} opening cached=${s.openingCached} first heard ms=${s.audioMs} max observed chunk RTF=$maximumRtf " +
             "heard source ms=$heardMs underruns=${s.underruns} refills=${s.refills} " +
             "thermal start=$thermalStart thermal end=${thermal()} queued source ms=${s.queuedMs}$sessionNarration\n"
     }
@@ -530,7 +554,7 @@ class ReaderController(
         thermalStart = thermal()
         passageStart = s.position
         mutable.update { it.copy(playing = true, hasSession = true, status = "Generating first passage…",
-            pcmMs = null, audioMs = null, rtf = null, underruns = 0, queuedMs = 0, refills = 0) }
+            pcmMs = null, audioMs = null, openingCached = false, rtf = null, underruns = 0, queuedMs = 0, refills = 0) }
         val cadence = preferences.cadence ?: s.options.defaultCadence
         val paragraphPause = if (cadence == Cadence.BASELINE) 0 else preferences.paragraphPauseMs ?: cadence.paragraphMs
         val chapterPause = if (cadence == Cadence.BASELINE) 0 else preferences.chapterPauseMs ?: cadence.chapterMs
@@ -545,6 +569,7 @@ class ReaderController(
                 is PlaybackEvent.PassageStarted -> passageStart = event.position
                 is PlaybackEvent.Cursor -> cursor(event.position)
                 is PlaybackEvent.FirstPcm -> mutable.update { it.copy(pcmMs = event.ms, status = if (it.playing) "Starting audio…" else it.status) }
+                is PlaybackEvent.OpeningCache -> mutable.update { it.copy(openingCached = event.hit) }
                 is PlaybackEvent.FirstAudio -> mutable.update { it.copy(audioMs = event.ms, status = if (it.playing) "Reading aloud" else it.status) }
                 is PlaybackEvent.Stats -> {
                     maximumRtf = maxOf(maximumRtf, event.rtf)

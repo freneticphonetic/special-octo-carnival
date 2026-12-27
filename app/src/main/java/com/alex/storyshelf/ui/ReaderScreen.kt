@@ -332,13 +332,18 @@ fun ReaderScreen(s: ReaderState, model: ReaderModel) {
             Text("Hardware execution unverified")
             Text("Status: ${s.status}")
             Text("Available voices: ${s.voiceCount}")
+            Text("Prepared opening used: ${if (s.openingCached) "Yes" else "No"}")
             if (s.voiceCount == 0) Action("Retry narrator initialization") { model.warm() }
             Text("First PCM: ${s.pcmMs?.let { "$it ms" } ?: "Unavailable"}")
             Text("First heard audio: ${s.audioMs?.let { "$it ms" } ?: "Unavailable"}")
             Text("Last chunk ready RTF: ${s.rtf?.let { "%.2f".format(it) } ?: "Unavailable"}")
             Text("Ready audio: ${s.queuedMs} ms")
             Text("Underruns: ${s.underruns} · Refills: ${s.refills}")
-            Action("Export diagnostic log", enabled = !s.busy) { log.launch(DiagnosticFormat.filename()) }
+            Action("Export diagnostic log", enabled = !s.busy) {
+                if (android.os.Build.VERSION.SDK_INT >= 29) model.saveDiagnostics()
+                else log.launch(DiagnosticFormat.filename())
+            }
+            Action("Share latest diagnostic log", enabled = !s.busy) { model.shareDiagnostics() }
         }
         "licenses" -> {
             val context = LocalContext.current

@@ -11,7 +11,7 @@ object DiagnosticFormat {
     fun filename(now: Instant = Instant.now(), zone: ZoneId = ZoneId.systemDefault()): String =
         "StoryShelf-diagnostics-${stamp.format(now.atZone(zone))}.txt"
 
-    private val fields = Regex(" (session ms|hardware execution|first PCM ms|first heard ms|max observed chunk RTF|heard source ms|underruns|refills|thermal start|thermal end|voice ID|requested speed|cadence|effective tempo|synthesis rate|pitch ratio|paragraph pause ms|chapter pause ms|queued source ms)=([^=]*?)(?= (?:session ms|hardware execution|first PCM ms|first heard ms|max observed chunk RTF|heard source ms|underruns|refills|thermal start|thermal end|voice ID|requested speed|cadence|effective tempo|synthesis rate|pitch ratio|paragraph pause ms|chapter pause ms|queued source ms)=|$)")
+    private val fields = Regex(" (session ms|hardware execution|first PCM ms|opening cached|first heard ms|max observed chunk RTF|heard source ms|underruns|refills|thermal start|thermal end|voice ID|requested speed|cadence|effective tempo|synthesis rate|pitch ratio|paragraph pause ms|chapter pause ms|queued source ms)=([^=]*?)(?= (?:session ms|hardware execution|first PCM ms|opening cached|first heard ms|max observed chunk RTF|heard source ms|underruns|refills|thermal start|thermal end|voice ID|requested speed|cadence|effective tempo|synthesis rate|pitch ratio|paragraph pause ms|chapter pause ms|queued source ms)=|$)")
     fun history(raw: String): String = buildString {
         val lines = raw.lineSequence().filter { it.isNotBlank() }.toList()
         appendLine("SESSION HISTORY (${lines.size} records; oldest first)")
