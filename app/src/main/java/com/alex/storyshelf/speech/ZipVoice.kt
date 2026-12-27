@@ -63,21 +63,37 @@ class ZipVoice(private val context: Context) : Narrator {
             extra = if (Voices.isPreset(voice)) mapOf("max_char_in_sentence" to "220", "min_char_in_sentence" to "60")
             else mapOf("max_char_in_sentence" to "100", "min_char_in_sentence" to "30"))
     }
+    private fun usableSpeech(samples: FloatArray): Boolean {
+        if (samples.isEmpty() || samples.any { !it.isFinite() }) return false
+        // Reject effectively silent output, without removing natural pauses.
+        return samples.any { kotlin.math.abs(it) >= 0.001f }
+    }
     override fun generate(text: String, voice: Int, speed: Float): Pcm {
         val input = spokenInput(text)
         if (!hasSpokenContent(input)) return Pcm(24_000, ShortArray(0))
-        val audio = ensure().generateWithConfig(input, config(voice, speed))
-        require(audio.samples.isNotEmpty() && audio.sampleRate == 24_000) { "Voice returned empty audio or an unexpected sample rate." }
-        require(audio.samples.all { it.isFinite() }) { "Voice returned invalid audio samples." }
-        return Pcm(audio.sampleRate, pcm16(audio.samples))
+        val tts = ensure()
+        // Retry once before exposing defective PCM to playback or the passage cache.
+        repeat(2) {
+            val audio = tts.generateWithConfig(input, config(voice, speed))
+            if (audio.sampleRate == 24_000 && usableSpeech(audio.samples)) {
+                return Pcm(audio.sampleRate, pcm16(audio.samples))
+            }
+        }
+        error("Voice returned silent or invalid audio after retry.")
     }
     override fun stream(text: String, voice: Int, speed: Float, emit: (SpeechChunk) -> Boolean) {
         val input = spokenInput(text)
         if (!hasSpokenContent(input)) { emit(SpeechChunk(Pcm(24_000, ShortArray(0)), true)); return }
         if (!Voices.isPreset(voice)) {
             // Custom references use the complete native result rather than partial callbacks.
-            val pcm = generate(input, voice, speed)
-            emit(SpeechChunk(pcm, true))
+            // Generate bounded sentence groups independently so a defective group
+            // can be retried without replaying already delivered audio.
+            val groups = input.split(Regex("(?<=[.!?])\\s+")).filter { hasSpokenContent(it) }
+            for (group in groups) {
+                val pcm = generate(group, voice, speed)
+                if (!emit(SpeechChunk(pcm, false))) return
+            }
+            emit(SpeechChunk(Pcm(24_000, ShortArray(0)), true))
             return
         }
         val tts = ensure()
