@@ -58,8 +58,9 @@ class ZipVoice(private val context: Context) : Narrator {
         val ref = references.getOrPut(voice) { voices.reference(voice) }
         return GenerationConfig(
             referenceAudio = ref.samples, referenceSampleRate = ref.rate, referenceText = ref.transcript,
-            speed = speed, numSteps = 4, silenceScale = 1f,
-            extra = mapOf("max_char_in_sentence" to "100", "min_char_in_sentence" to "30"))
+            // Favor a more resolved flow trajectory over the four-step latency preset.
+            speed = speed, numSteps = 8, silenceScale = 1f,
+            extra = mapOf("max_char_in_sentence" to "220", "min_char_in_sentence" to "60"))
     }
     override fun generate(text: String, voice: Int, speed: Float): Pcm {
         val input = spokenInput(text)
