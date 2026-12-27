@@ -1,0 +1,54 @@
+name: Android build
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          lfs: true
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: android-actions/setup-android@v3
+      - name: Install Android SDK
+        run: sdkmanager "platforms;android-36" "build-tools;35.0.0"
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Verify bundled voice assets
+        run: |
+          python3 scripts/stage-assets.py
+          sha256sum -c docs/ASSET-SHA256SUMS
+      - name: Build debug APK
+        run: bash ./gradlew --no-daemon :app:assembleDebug
+      - name: Verify APK signature and checksum
+        run: |
+          mkdir -p dist
+          cp app/build/outputs/apk/debug/app-debug.apk dist/StoryShelf-Carnival-arm64-debug.apk
+          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose --print-certs dist/StoryShelf-Carnival-arm64-debug.apk
+          cd dist
+          sha256sum *.apk > SHA256SUMS
+      - uses: actions/upload-artifact@v4
+        with:
+          name: StoryShelf-Carnival-arm64-debug
+          path: dist/
+          if-no-files-found: error
+          retention-days: 14
+      - name: Run unit tests
+        run: bash ./gradlew --no-daemon :app:testDebugUnitTest
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: Android-unit-test-results
+          path: app/build/test-results/
+          if-no-files-found: ignore
+          retention-days: 14
