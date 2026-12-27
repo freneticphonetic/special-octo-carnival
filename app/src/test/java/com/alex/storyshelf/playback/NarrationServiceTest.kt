@@ -8,6 +8,7 @@ import android.media.session.MediaSession
 import android.media.session.PlaybackState
 import android.net.Uri
 import android.os.*
+import com.alex.storyshelf.BuildConfig
 import com.alex.storyshelf.data.Library
 import com.alex.storyshelf.domain.*
 import com.alex.storyshelf.speech.*
@@ -114,12 +115,12 @@ class NarrationServiceTest {
         controller.bookmark(book, "Keep my place")
         val library = Library(app)
         val overrides = library.details(book).copy(readingTypeface = "SANS", readingFont = 24f,
-            readingSpacing = 1.4f, readingMargin = 20f, readingHighlight = false, voice = 2,
+            readingSpacing = 1.4f, readingMargin = 20f, readingHighlight = false, voice = 1003,
             speed = 0.8f, cadence = Cadence.BASELINE, paragraphPauseMs = 100, chapterPauseMs = 500,
             pronunciation = "Aoede = ay-ee-dee")
         controller.bookNarration(book, overrides)
         assertEquals(overrides, library.details(book))
-        assertEquals(2, controller.state.value.voice)
+        assertEquals(1003, controller.state.value.voice)
         assertEquals(0.8f, controller.state.value.speed, 0f)
 
         controller.resetBookReading(book)
@@ -151,8 +152,8 @@ class NarrationServiceTest {
         service.controller.exportDiagnostics(Uri.fromFile(export))
         await { !service.controller.state.value.busy }
         val text = export.readText()
-        assertTrue(text.contains("Export schema: 2"))
-        assertTrue(text.contains("App: 0.4.1 (build 7)"))
+        assertTrue(text.contains("Export schema: 4"))
+        assertTrue(text.contains("App: ${BuildConfig.VERSION_NAME} (build ${BuildConfig.VERSION_CODE})"))
         assertTrue(text.contains("SESSION HISTORY (1 records; oldest first)"))
         assertTrue(text.contains("  session ms: 19207"))
         assertTrue(text.contains("  first PCM ms: unavailable"))
