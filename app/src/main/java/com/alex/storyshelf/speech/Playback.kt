@@ -35,7 +35,7 @@ class Playback(
     private data class SpeechKey(val book: String, val text: String, val voice: Int, val rate: Float)
     private class Preparation(val key: SpeechKey) { val cancelled = AtomicBoolean(false) }
     @Volatile private var preparation: Preparation? = null
-    private val maxRecentFrames = 24_000 * 45
+    private val maxRecentFrames = 24_000 * 120
 
     private fun streamCached(key: SpeechKey, cancelled: () -> Boolean, emit: (SpeechChunk) -> Boolean) {
         recent[key]?.let { cached ->
@@ -51,7 +51,7 @@ class Playback(
             emit(part).also { if (!it) complete = false }
         }
         if (!cancelled() && complete && frames in 1..maxRecentFrames && recording.lastOrNull()?.final == true) {
-            while (recent.isNotEmpty() && (recentFrames + frames > maxRecentFrames || recent.size >= 50)) {
+            while (recent.isNotEmpty() && (recentFrames + frames > maxRecentFrames || recent.size >= 100)) {
                 val oldest = recent.entries.iterator()
                 recentFrames -= oldest.next().value.sumOf { it.pcm.samples.size }
                 oldest.remove()
@@ -145,6 +145,7 @@ class Playback(
                     var lastRate = 0
                     val spoken = spokenText(unit.text)
                     val key = SpeechKey(book.id, spoken, voice, 1f)
+                    val cacheHit = recent.containsKey(key)
                     if (firstUnit) { publish(PlaybackEvent.OpeningCache(recent.containsKey(key))); firstUnit = false }
                     streamCached(key, session.cancelled::get) { part ->
                         if (part.pcm.rate > 0 && part.pcm.samples.isNotEmpty()) lastRate = part.pcm.rate
@@ -154,7 +155,7 @@ class Playback(
                             require(part.pcm.rate > 0 && part.pcm.samples.isNotEmpty()) { "Voice returned empty audio" }
                             val elapsed = (clock() - tick).coerceAtLeast(0)
                             if (firstAudio) { publish(PlaybackEvent.FirstPcm(clock() - session.start)); firstAudio = false }
-                            session.reserve.produced(part.pcm.samples.size, part.pcm.rate, elapsed)
+                            session.reserve.produced(part.pcm.samples.size, part.pcm.rate, if (cacheHit) null else elapsed)
                             val accepted = offer(Packet.Sound(unit, part.pcm, elapsed, firstPart, part.final && pauseMs == 0))
                             firstPart = false; tick = clock()
                             accepted
