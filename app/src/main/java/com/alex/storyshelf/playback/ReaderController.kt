@@ -53,7 +53,7 @@ class ReaderController(
     ))
     val state = mutable.asStateFlow()
     private val main = Handler(Looper.getMainLooper())
-    private val playback = Playback(narrator)
+    private val playback = Playback(narrator, diskCache = java.io.File(app.cacheDir, "narration-pcm"))
     private val audioManager = requireNotNull(app.getSystemService(AudioManager::class.java))
     private val focus = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN)
         .setAudioAttributes(AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_MEDIA)
@@ -67,6 +67,24 @@ class ReaderController(
     private var timer: Job? = null
     private var synthesisStart = 0L
     private var maximumRtf = 0.0
+    private var bufferSince: Long? = null
+    private var bufferMs = 0L
+    private var pauseSince: Long? = null
+    private var pauseMs = 0L
+    private var lastEnvironmentSample = 0L
+    private var peakThermal = 0
+    private fun sampleEnvironment() {
+        val now = SystemClock.elapsedRealtime()
+        if (now - lastEnvironmentSample < 30_000L && lastEnvironmentSample != 0L) return
+        lastEnvironmentSample = now
+        val status = thermal()
+        peakThermal = maxOf(peakThermal, status ?: 0)
+        val battery = app.registerReceiver(null, android.content.IntentFilter(android.content.Intent.ACTION_BATTERY_CHANGED))
+        val plugged = battery?.getIntExtra(android.os.BatteryManager.EXTRA_PLUGGED, 0)
+        val temperature = battery?.getIntExtra(android.os.BatteryManager.EXTRA_TEMPERATURE, -1)
+        val screen = app.getSystemService(android.os.PowerManager::class.java)?.isInteractive
+        diagnostics.append("${java.time.Instant.now()} | environment | thermal=$status plugged=$plugged battery temperature tenths C=$temperature screen interactive=$screen\n")
+    }
     private var heardMs = 0L
     private var thermalStart: Int? = null
     private var sessionNarration = ""
@@ -488,6 +506,7 @@ class ReaderController(
     fun dismiss() { mutable.update { it.copy(notice = null) } }
     fun pause(interrupted: Boolean = false) {
         if (interrupted && state.value.playing) interruptedAt = SystemClock.elapsedRealtime()
+        if (state.value.playing) { pauseSince = SystemClock.elapsedRealtime(); bufferSince?.let { bufferMs += pauseSince!! - it }; bufferSince = null }
         playback.pause()
         audioManager.abandonAudioFocusRequest(focus)
         mutable.update { it.copy(playing = false, status = if (it.playing) "Paused" else it.status) }
@@ -508,7 +527,7 @@ class ReaderController(
             "session ms=${SystemClock.elapsedRealtime() - synthesisStart} hardware execution=unverified " +
             "first PCM ms=${s.pcmMs} opening cached=${s.openingCached} first heard ms=${s.audioMs} max observed chunk RTF=$maximumRtf " +
             "heard source ms=$heardMs underruns=${s.underruns} refills=${s.refills} " +
-            "thermal start=$thermalStart thermal end=${thermal()} queued source ms=${s.queuedMs}$sessionNarration\n"
+            "buffering ms=${bufferMs + (bufferSince?.let { SystemClock.elapsedRealtime() - it } ?: 0L)} paused ms=${pauseMs + (pauseSince?.let { SystemClock.elapsedRealtime() - it } ?: 0L)} thermal peak sampled=$peakThermal thermal start=$thermalStart thermal end=${thermal()} queued source ms=${s.queuedMs}$sessionNarration\n"
     }
 
     fun play() {
@@ -532,6 +551,7 @@ class ReaderController(
             }
         }
         if (playback.resume()) {
+            pauseSince?.let { pauseMs += SystemClock.elapsedRealtime() - it }; pauseSince = null
             mutable.update { it.copy(playing = true, status = if (it.audioMs != null) "Reading aloud" else "Starting audio…") }
             return
         }
@@ -550,6 +570,8 @@ class ReaderController(
         library.select(book)
         synthesisStart = SystemClock.elapsedRealtime().coerceAtLeast(1)
         maximumRtf = 0.0
+        bufferSince = null; bufferMs = 0; pauseSince = null; pauseMs = 0; lastEnvironmentSample = 0; peakThermal = 0
+        sampleEnvironment()
         heardMs = 0
         thermalStart = thermal()
         passageStart = s.position
@@ -572,12 +594,18 @@ class ReaderController(
                 is PlaybackEvent.OpeningCache -> mutable.update { it.copy(openingCached = event.hit) }
                 is PlaybackEvent.FirstAudio -> mutable.update { it.copy(audioMs = event.ms, status = if (it.playing) "Reading aloud" else it.status) }
                 is PlaybackEvent.Stats -> {
+                    sampleEnvironment()
                     maximumRtf = maxOf(maximumRtf, event.rtf)
                     heardMs = maxOf(heardMs, event.heardMs)
                     mutable.update { it.copy(rtf = event.rtf, underruns = event.underruns, queuedMs = event.queuedMs, refills = event.refills) }
                 }
-                is PlaybackEvent.Buffering -> mutable.update {
-                    it.copy(status = if (!it.playing) it.status else if (event.active) "Buffering narration…" else "Reading aloud")
+                is PlaybackEvent.Buffering -> {
+                    val now = SystemClock.elapsedRealtime()
+                    if (event.active && state.value.playing) bufferSince = now else {
+                        bufferSince?.let { bufferMs += now - it }; bufferSince = null
+                    }
+                    sampleEnvironment()
+                    mutable.update { it.copy(status = if (!it.playing) it.status else if (event.active) "Buffering narration…" else "Reading aloud") }
                 }
                 PlaybackEvent.ChapterTimerFinished -> {
                     cancelTimer()
