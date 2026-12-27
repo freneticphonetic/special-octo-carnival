@@ -60,7 +60,8 @@ class ZipVoice(private val context: Context) : Narrator {
             referenceAudio = ref.samples, referenceSampleRate = ref.rate, referenceText = ref.transcript,
             // Favor a more resolved flow trajectory over the four-step latency preset.
             speed = speed, numSteps = 8, silenceScale = 1f,
-            extra = mapOf("max_char_in_sentence" to "220", "min_char_in_sentence" to "60"))
+            extra = if (Voices.isPreset(voice)) mapOf("max_char_in_sentence" to "220", "min_char_in_sentence" to "60")
+            else mapOf("max_char_in_sentence" to "100", "min_char_in_sentence" to "30"))
     }
     override fun generate(text: String, voice: Int, speed: Float): Pcm {
         val input = spokenInput(text)
@@ -72,6 +73,12 @@ class ZipVoice(private val context: Context) : Narrator {
     override fun stream(text: String, voice: Int, speed: Float, emit: (SpeechChunk) -> Boolean) {
         val input = spokenInput(text)
         if (!hasSpokenContent(input)) { emit(SpeechChunk(Pcm(24_000, ShortArray(0)), true)); return }
+        if (!Voices.isPreset(voice)) {
+            // Custom references use the complete native result rather than partial callbacks.
+            val pcm = generate(input, voice, speed)
+            emit(SpeechChunk(pcm, true))
+            return
+        }
         val tts = ensure()
         val rate = tts.sampleRate()
         var emitted = false
