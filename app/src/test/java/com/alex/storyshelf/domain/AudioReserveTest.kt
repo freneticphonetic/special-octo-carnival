@@ -13,10 +13,10 @@ class AudioReserveTest {
     @Test fun slowDeliveryAndStarvationIncreaseBoundedLookahead() {
         val reserve = AudioReserve()
         reserve.produced(24000, 24000, 2500)
-        assertTrue(reserve.targetMs > 12000)
+        assertTrue(reserve.targetMs > 18000)
         repeat(20) { reserve.starved() }
-        assertEquals(30000, reserve.targetMs)
-        assertTrue(reserve.refillMs() in 2000..8000)
+        assertEquals(45000, reserve.targetMs)
+        assertTrue(reserve.refillMs() in 4000..16000)
     }
     @Test fun refillCoversSlowChunkDeliveryAndPlaybackTempo() {
         val reserve = AudioReserve()
@@ -25,6 +25,13 @@ class AudioReserveTest {
         assertTrue(reserve.refillMs(1.5f) >= 7500)
         reserve.produced(24000, 24000, 0)
         assertTrue(reserve.refillMs() > 3000)
+    }
+    @Test fun refillAllowsForSlowNarrationWithoutUnboundedReserve() {
+        val reserve = AudioReserve()
+        reserve.produced(240000, 24000, 18500)
+        reserve.starved()
+        assertEquals(16000, reserve.refillMs())
+        assertTrue(reserve.targetMs <= 45000)
     }
     @Test fun shortLinesAreGroupedWithoutLosingTextOrOffsets() {
         val text = "First line.\n" + "Another small line.\n".repeat(40)
