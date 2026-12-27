@@ -88,7 +88,7 @@ class Playback(
             if (frames <= maxRecentFrames && recording.size < 256) recording += part else complete = false
             emit(part).also { if (!it) complete = false }
         }
-        if (Voices.isPreset(key.voice) && !cancelled() && complete && frames in 1..maxRecentFrames && recording.lastOrNull()?.final == true) {
+        if (!cancelled() && complete && frames in 1..maxRecentFrames && recording.lastOrNull()?.final == true) {
             while (recent.isNotEmpty() && (recentFrames + frames > maxRecentFrames || recent.size >= 100)) {
                 val oldest = recent.entries.iterator()
                 recentFrames -= oldest.next().value.sumOf { it.pcm.samples.size }
@@ -133,7 +133,6 @@ class Playback(
         book: Book, from: Position, voice: Int, cadence: Cadence = Cadence.BASELINE,
         pronunciation: Map<String, String> = emptyMap(), done: (Result<Boolean>) -> Unit = {}
     ) {
-        if (!Voices.isPreset(voice)) return
         if (active?.cancelled?.get() == false) return
         val unit = speechPlan(book, from, cadence).firstOrNull()?.unit ?: return
         val key = SpeechKey(book.id, Pronunciation.prepare(pronunciation)(unit.text), voice, 1f)
