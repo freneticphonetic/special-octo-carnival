@@ -76,8 +76,9 @@ class Playback(
         }
     }
     private fun streamCached(key: SpeechKey, cancelled: () -> Boolean, diskHit: List<SpeechChunk>? = null, emit: (SpeechChunk) -> Boolean) {
+        if (cancelled()) return
         (recent[key] ?: diskHit ?: diskRead(key))?.let { cached ->
-            for (chunk in cached) if (!emit(chunk)) break
+            for (chunk in cached) if (cancelled() || !emit(chunk)) break
             return
         }
         val recording = mutableListOf<SpeechChunk>()
