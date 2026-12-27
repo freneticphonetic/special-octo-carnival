@@ -15,6 +15,7 @@ sealed interface PlaybackEvent {
     data class FirstAudio(val ms: Long) : PlaybackEvent
     data class OpeningCache(val hit: Boolean) : PlaybackEvent
     data class Stats(val rtf: Double, val underruns: Int, val queuedMs: Int, val refills: Int = 0, val heardMs: Long = 0) : PlaybackEvent
+    data class Render(val elapsedMs: Long, val frames: Int, val rate: Int) : PlaybackEvent
     data class Buffering(val active: Boolean) : PlaybackEvent
     data object ChapterTimerFinished : PlaybackEvent
     data object Finished : PlaybackEvent
@@ -74,8 +75,8 @@ class Playback(
             for (old in files) { if (bytes <= 256L * 1024 * 1024) break; val size = old.length(); if (old.delete()) bytes -= size }
         }
     }
-    private fun streamCached(key: SpeechKey, cancelled: () -> Boolean, emit: (SpeechChunk) -> Boolean) {
-        (recent[key] ?: diskRead(key))?.let { cached ->
+    private fun streamCached(key: SpeechKey, cancelled: () -> Boolean, diskHit: List<SpeechChunk>? = null, emit: (SpeechChunk) -> Boolean) {
+        (recent[key] ?: diskHit ?: diskRead(key))?.let { cached ->
             for (chunk in cached) if (!emit(chunk)) break
             return
         }
@@ -183,9 +184,11 @@ class Playback(
                     var lastRate = 0
                     val spoken = spokenText(unit.text)
                     val key = SpeechKey(book.id, spoken, voice, 1f)
-                    val cacheHit = recent.containsKey(key) || diskRead(key) != null
+                    val diskHit = if (recent.containsKey(key)) null else diskRead(key)
+                    val cacheHit = recent.containsKey(key) || diskHit != null
+                    tick = clock()
                     if (firstUnit) { publish(PlaybackEvent.OpeningCache(cacheHit)); firstUnit = false }
-                    streamCached(key, session.cancelled::get) { part ->
+                    streamCached(key, session.cancelled::get, diskHit) { part ->
                         if (part.pcm.rate > 0 && part.pcm.samples.isNotEmpty()) lastRate = part.pcm.rate
                         if (session.cancelled.get()) false else if (part.pcm.samples.isEmpty() && part.final) {
                             if (pauseMs == 0) offer(Packet.Mark(unit.next)) else true
@@ -193,6 +196,7 @@ class Playback(
                             require(part.pcm.rate > 0 && part.pcm.samples.isNotEmpty()) { "Voice returned empty audio" }
                             val elapsed = (clock() - tick).coerceAtLeast(0)
                             if (firstAudio) { publish(PlaybackEvent.FirstPcm(clock() - session.start)); firstAudio = false }
+                            if (!cacheHit) publish(PlaybackEvent.Render(elapsed, part.pcm.samples.size, part.pcm.rate))
                             session.reserve.produced(part.pcm.samples.size, part.pcm.rate, if (cacheHit) null else elapsed)
                             val accepted = offer(Packet.Sound(unit, part.pcm, elapsed, firstPart, part.final && pauseMs == 0))
                             firstPart = false; tick = clock()
