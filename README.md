@@ -6,10 +6,10 @@
 
 An independent Android ebook reader and on-device neural audiobook narrator by **Frenetic Research**.
 
-![Development version](https://img.shields.io/badge/development-0.1.5-7654A8)
-![Platform](https://img.shields.io/badge/Android-ARM64-3DDC84)
-![Inference](https://img.shields.io/badge/inference-local-7654A8)
-![Network](https://img.shields.io/badge/network-not_required-555555)
+![Development version](docs/badges/development.svg)
+![Platform](docs/badges/platform.svg)
+![Inference](docs/badges/inference.svg)
+![Network](docs/badges/network.svg)
 
 [Build from source](#build-from-source) · [Narrators](#narrators) · [Development status](#development-status)
 
