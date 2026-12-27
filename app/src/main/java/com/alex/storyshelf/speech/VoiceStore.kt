@@ -52,7 +52,8 @@ class VoiceStore(private val context: Context) {
             val dir = File(root, "${id - Voices.STOCK_COUNT}")
             File(dir, "sample.wav").readBytes() to File(dir, "transcript.txt").readText()
         }
-        return parseWave(bytes, transcript.trim())
+        val reference = parseWave(bytes, transcript.trim())
+        return if (Voices.isPreset(id)) reference else conditionCustomReference(reference)
     }
 }
 fun parseWave(bytes: ByteArray, transcript: String): ReferenceVoice {
@@ -82,4 +83,28 @@ fun parseWave(bytes: ByteArray, transcript: String): ReferenceVoice {
     }
     require(samples.any { kotlin.math.abs(it) > 0.02f }) { "The reference clip is silent." }
     return ReferenceVoice(samples, rate, transcript)
+}
+
+/** Remove only exterior quiet regions, retaining 200 ms of context at either edge.
+ * Never crop spoken content to an arbitrary duration or change the transcript. */
+internal fun conditionCustomReference(ref: ReferenceVoice): ReferenceVoice {
+    val samples = ref.samples
+    val window = (ref.rate / 100).coerceAtLeast(1)
+    var first = -1
+    var last = -1
+    for (start in samples.indices step window) {
+        val end = minOf(start + window, samples.size)
+        var peak = 0f
+        for (i in start until end) peak = maxOf(peak, kotlin.math.abs(samples[i]))
+        if (peak >= 0.005f) {
+            if (first < 0) first = start
+            last = end
+        }
+    }
+    if (first < 0) return ref
+    val pad = ref.rate / 5
+    val from = (first - pad).coerceAtLeast(0)
+    val to = (last + pad).coerceAtMost(samples.size)
+    if (to - from < ref.rate * 2) return ref
+    return ref.copy(samples = samples.copyOfRange(from, to))
 }
