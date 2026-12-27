@@ -37,7 +37,7 @@ class Playback(
     private data class SpeechKey(val book: String, val text: String, val voice: Int, val rate: Float)
     private class Preparation(val key: SpeechKey) { val cancelled = AtomicBoolean(false) }
     @Volatile private var preparation: Preparation? = null
-    private val maxRecentFrames = 24_000 * 120
+    private val maxRecentFrames = 24_000 * 300
 
     private fun cacheFile(key: SpeechKey): java.io.File? = diskCache?.takeIf { Voices.isPreset(key.voice) }?.let { dir ->
         val digest = java.security.MessageDigest.getInstance("SHA-256")
@@ -321,7 +321,8 @@ class Playback(
                                     while (!session.cancelled.get() && !session.producerDone && session.queue.remainingCapacity() > 0 && session.reserve.readyMs() < session.reserve.refillMs(tempo)) {
                                         val paused = session.paused.get()
                                         waitForResume(); if (paused) refillStart = clock()
-                                        if (clock() - refillStart >= 5000L && session.queue.isNotEmpty()) break
+                                        // Do not restart on a single short packet while synthesis is behind.
+                                        if (clock() - refillStart >= 20000L && session.queue.isNotEmpty()) break
                                         check(clock() - refillStart < 60_000L) { "Narration synthesis timed out. Stop and reopen the app before retrying." }
                                         Thread.sleep(10)
                                     }
