@@ -54,12 +54,12 @@ class ZipVoice(private val context: Context) : Narrator {
         generate("Ready.", 0, 1f)
         return Voices.ids.size
     }
-    private fun config(voice: Int, speed: Float): GenerationConfig {
+    private fun config(voice: Int, speed: Float, retry: Boolean = false): GenerationConfig {
         val ref = references.getOrPut(voice) { voices.reference(voice) }
         return GenerationConfig(
             referenceAudio = ref.samples, referenceSampleRate = ref.rate, referenceText = ref.transcript,
-            // Preserve stock voice quality; use an intermediate six-step quality preset for custom references.
-            speed = speed, numSteps = if (Voices.isPreset(voice)) 8 else 6, silenceScale = 1f,
+            // Preserve stock voice quality; use distilled four-step generation with an eight-step retry for defective custom output.
+            speed = speed, numSteps = if (Voices.isPreset(voice)) 8 else if (retry) 8 else 4, silenceScale = 1f,
             extra = if (Voices.isPreset(voice)) mapOf("max_char_in_sentence" to "220", "min_char_in_sentence" to "60")
             else mapOf("max_char_in_sentence" to "100", "min_char_in_sentence" to "30"))
     }
@@ -74,7 +74,7 @@ class ZipVoice(private val context: Context) : Narrator {
         val tts = ensure()
         // Retry once before exposing defective PCM to playback or the passage cache.
         repeat(2) {
-            val audio = tts.generateWithConfig(input, config(voice, speed))
+            val audio = tts.generateWithConfig(input, config(voice, speed, retry = it > 0))
             if (audio.sampleRate == 24_000 && usableSpeech(audio.samples)) {
                 return Pcm(audio.sampleRate, pcm16(audio.samples))
             }
@@ -85,14 +85,9 @@ class ZipVoice(private val context: Context) : Narrator {
         val input = spokenInput(text)
         if (!hasSpokenContent(input)) { emit(SpeechChunk(Pcm(24_000, ShortArray(0)), true)); return }
         if (!Voices.isPreset(voice)) {
-            // Custom references use the complete native result rather than partial callbacks.
-            // Generate bounded sentence groups independently so a defective group
-            // can be retried without replaying already delivered audio.
-            val groups = input.split(Regex("(?<=[.!?])\\s+")).filter { hasSpokenContent(it) }
-            for (group in groups) {
-                val pcm = generate(group, voice, speed)
-                if (!emit(SpeechChunk(pcm, false))) return
-            }
+            // Let native sentence grouping amortize reference conditioning across the passage.
+            val pcm = generate(input, voice, speed)
+            if (!emit(SpeechChunk(pcm, false))) return
             emit(SpeechChunk(Pcm(24_000, ShortArray(0)), true))
             return
         }
