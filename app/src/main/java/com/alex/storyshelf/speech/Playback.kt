@@ -39,7 +39,7 @@ class Playback(
     @Volatile private var preparation: Preparation? = null
     private val maxRecentFrames = 24_000 * 120
 
-    private fun cacheFile(key: SpeechKey): java.io.File? = diskCache?.let { dir ->
+    private fun cacheFile(key: SpeechKey): java.io.File? = diskCache?.takeIf { Voices.isPreset(key.voice) }?.let { dir ->
         val digest = java.security.MessageDigest.getInstance("SHA-256")
         val hash = digest.digest("zipvoice-int8-8-v1|${key.book}|${key.voice}|${key.rate}|${key.text}".toByteArray()).joinToString("") { "%02x".format(it) }
         java.io.File(dir, hash + ".pcm")
@@ -88,7 +88,7 @@ class Playback(
             if (frames <= maxRecentFrames && recording.size < 256) recording += part else complete = false
             emit(part).also { if (!it) complete = false }
         }
-        if (!cancelled() && complete && frames in 1..maxRecentFrames && recording.lastOrNull()?.final == true) {
+        if (Voices.isPreset(key.voice) && !cancelled() && complete && frames in 1..maxRecentFrames && recording.lastOrNull()?.final == true) {
             while (recent.isNotEmpty() && (recentFrames + frames > maxRecentFrames || recent.size >= 100)) {
                 val oldest = recent.entries.iterator()
                 recentFrames -= oldest.next().value.sumOf { it.pcm.samples.size }
@@ -133,6 +133,7 @@ class Playback(
         book: Book, from: Position, voice: Int, cadence: Cadence = Cadence.BASELINE,
         pronunciation: Map<String, String> = emptyMap(), done: (Result<Boolean>) -> Unit = {}
     ) {
+        if (!Voices.isPreset(voice)) return
         if (active?.cancelled?.get() == false) return
         val unit = speechPlan(book, from, cadence).firstOrNull()?.unit ?: return
         val key = SpeechKey(book.id, Pronunciation.prepare(pronunciation)(unit.text), voice, 1f)
@@ -217,6 +218,7 @@ class Playback(
             var written = 0L; var lastHead = 0L; var firstAudio = false; var startupFrames = 0L
             var started = false; var restart = false; var refills = 0; var drySince: Long? = null
             var chapterTimerFinished = false
+            var emptySince = clock()
             var volume = 1f
             val boundaries = ArrayDeque<Boundary>()
             fun updateHead() {
@@ -302,19 +304,28 @@ class Playback(
             }
             try {
                 loop@ while (!session.cancelled.get()) {
+                    val wasPaused = session.paused.get()
                     waitForResume(); if (session.cancelled.get()) break
+                    if (wasPaused) emptySince = clock()
                     updateHead()
                     when (val p = session.queue.poll(10, TimeUnit.MILLISECONDS)) {
                         null -> {
                             val tr = track
+                            if (!session.producerDone && (tr == null || written <= lastHead)) check(clock() - emptySince < 60_000L) { "Narration synthesis timed out. Stop and reopen the app before retrying." } else emptySince = clock()
                             if (tr != null && started && !restart && !session.producerDone && written - lastHead <= tr.rate / 100) {
                                 val since = drySince ?: clock().also { drySince = it }
                                 if (clock() - since >= 40) {
                                     tr.pause(); restart = true; refills++; session.reserve.starved()
                                     publish(PlaybackEvent.Buffering(true)); stats()
+                                    var refillStart = clock()
                                     while (!session.cancelled.get() && !session.producerDone && session.queue.remainingCapacity() > 0 && session.reserve.readyMs() < session.reserve.refillMs(tempo)) {
-                                        waitForResume(); Thread.sleep(10)
+                                        val paused = session.paused.get()
+                                        waitForResume(); if (paused) refillStart = clock()
+                                        if (clock() - refillStart >= 5000L && session.queue.isNotEmpty()) break
+                                        check(clock() - refillStart < 60_000L) { "Narration synthesis timed out. Stop and reopen the app before retrying." }
+                                        Thread.sleep(10)
                                     }
+                                    emptySince = clock()
                                     drySince = null
                                     publish(PlaybackEvent.Buffering(false))
                                 }
@@ -332,6 +343,7 @@ class Playback(
                             break@loop
                         }
                         is Packet.Sound -> {
+                            emptySince = clock()
                             if (sleepChapter?.let { p.unit.start.chapter > it } == true) {
                                 drain()
                                 if (!session.cancelled.get() && sleepChapter?.let { p.unit.start.chapter > it } == true) {
