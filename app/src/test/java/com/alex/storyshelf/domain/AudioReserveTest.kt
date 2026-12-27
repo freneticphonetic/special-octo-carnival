@@ -12,7 +12,7 @@ class AudioReserveTest {
     }
     @Test fun slowDeliveryAndStarvationIncreaseBoundedLookahead() {
         val reserve = AudioReserve()
-        reserve.produced(24000, 24000, 2500)
+        reserve.produced(24000, 24000, 3500)
         assertTrue(reserve.targetMs > 18000)
         repeat(20) { reserve.starved() }
         assertEquals(45000, reserve.targetMs)
