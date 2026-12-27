@@ -8,7 +8,7 @@ class AudioReserve {
     private val heard = AtomicLong(0)
     @Volatile var rate: Int = 24000
         private set
-    @Volatile var targetMs: Int = 12000
+    @Volatile var targetMs: Int = 18000
         private set
     @Volatile var lastRtf: Double = 0.0
         private set
@@ -24,12 +24,12 @@ class AudioReserve {
         // Keep recent slow-chunk latency; cached PCM (0 ms) must not erase it at once.
         renderMs = maxOf(elapsedMs.toDouble(), renderMs * 0.85)
         averageRtf = averageRtf * 0.75 + lastRtf * 0.25
-        val desired = (8000 + (averageRtf - 0.6).coerceAtLeast(0.0) * 16000).toInt().coerceIn(12000, 30000)
+        val desired = (8000 + (averageRtf - 0.6).coerceAtLeast(0.0) * 16000).toInt().coerceIn(18000, 45000)
         targetMs = maxOf(desired, targetMs - 500)
     }
     fun heard(frames: Long) { heard.updateAndGet { maxOf(it, frames.coerceAtLeast(0)) } }
     fun readyMs(): Int = ((generated.get() - heard.get()).coerceAtLeast(0) * 1000 / rate).coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
-    fun starved() { targetMs = (targetMs + 6000).coerceAtMost(30000) }
-    fun refillMs(tempo: Float = 1f): Int = maxOf(targetMs / 4,
-        (renderMs * tempo.coerceAtLeast(0.63f) * 1.25).toInt()).coerceIn(2000, 8000)
+    fun starved() { targetMs = (targetMs + 6000).coerceAtMost(45000) }
+    fun refillMs(tempo: Float = 1f): Int = maxOf(targetMs / 3,
+        (renderMs * tempo.coerceAtLeast(0.63f) * 1.5).toInt()).coerceIn(4000, 16000)
 }
