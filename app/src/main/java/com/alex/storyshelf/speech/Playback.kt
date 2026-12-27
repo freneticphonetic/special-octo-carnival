@@ -25,7 +25,8 @@ sealed interface PlaybackEvent {
 class Playback(
     private val narrator: Narrator,
     private val output: (Int) -> AudioOutput = ::AndroidAudioOutput,
-    private val clock: () -> Long = SystemClock::elapsedRealtime
+    private val clock: () -> Long = SystemClock::elapsedRealtime,
+    private val diskCache: java.io.File? = null
 ) : AutoCloseable {
     private val infer = Executors.newSingleThreadExecutor()
     private val audio = Executors.newSingleThreadExecutor()
@@ -37,8 +38,44 @@ class Playback(
     @Volatile private var preparation: Preparation? = null
     private val maxRecentFrames = 24_000 * 120
 
+    private fun cacheFile(key: SpeechKey): java.io.File? = diskCache?.let { dir ->
+        val digest = java.security.MessageDigest.getInstance("SHA-256")
+        val hash = digest.digest("zipvoice-int8-8-v1|${key.book}|${key.voice}|${key.rate}|${key.text}".toByteArray()).joinToString("") { "%02x".format(it) }
+        java.io.File(dir, hash + ".pcm")
+    }
+    private fun diskRead(key: SpeechKey): List<SpeechChunk>? = runCatching {
+        val file = cacheFile(key) ?: return null
+        if (!file.isFile || file.length() > 6_000_000) return null
+        java.io.DataInputStream(file.inputStream().buffered()).use { input ->
+            val count = input.readInt(); require(count in 1..256)
+            var frames = 0
+            List(count) {
+                val rate = input.readInt(); val size = input.readInt(); val final = input.readBoolean()
+                require(rate == 24000 && size in 0..maxRecentFrames && frames + size <= maxRecentFrames)
+                frames += size
+                SpeechChunk(Pcm(rate, ShortArray(size) { input.readShort() }), final)
+            }.also { require(it.last().final && input.read() == -1); file.setLastModified(System.currentTimeMillis()) }
+        }
+    }.getOrNull()
+    private fun diskWrite(key: SpeechKey, chunks: List<SpeechChunk>) {
+        runCatching {
+            val file = cacheFile(key) ?: return
+            val dir = file.parentFile!!; dir.mkdirs()
+            val tmp = java.io.File(dir, file.name + ".tmp")
+            try {
+                java.io.DataOutputStream(tmp.outputStream().buffered()).use { out ->
+                    out.writeInt(chunks.size)
+                    chunks.forEach { c -> out.writeInt(c.pcm.rate); out.writeInt(c.pcm.samples.size); out.writeBoolean(c.final); c.pcm.samples.forEach { out.writeShort(it.toInt()) } }
+                }
+                check(tmp.renameTo(file))
+            } finally { tmp.delete() }
+            val files = dir.listFiles()?.filter { it.extension == "pcm" }?.sortedBy { it.lastModified() }.orEmpty()
+            var bytes = files.sumOf { it.length() }
+            for (old in files) { if (bytes <= 256L * 1024 * 1024) break; val size = old.length(); if (old.delete()) bytes -= size }
+        }
+    }
     private fun streamCached(key: SpeechKey, cancelled: () -> Boolean, emit: (SpeechChunk) -> Boolean) {
-        recent[key]?.let { cached ->
+        (recent[key] ?: diskRead(key))?.let { cached ->
             for (chunk in cached) if (!emit(chunk)) break
             return
         }
@@ -56,6 +93,7 @@ class Playback(
                 recentFrames -= oldest.next().value.sumOf { it.pcm.samples.size }
                 oldest.remove()
             }
+            diskWrite(key, recording)
             recent[key] = recording
             recentFrames += frames
         }
@@ -108,7 +146,7 @@ class Playback(
             }
             try {
                 streamCached(key, request.cancelled::get) { !request.cancelled.get() }
-                if (!request.cancelled.get()) done(Result.success(recent.containsKey(key)))
+                if (!request.cancelled.get()) done(Result.success(recent.containsKey(key) || diskRead(key) != null))
             } catch (t: Throwable) {
                 if (!request.cancelled.get()) done(Result.failure(t))
             } finally { if (preparation === request) preparation = null }
@@ -145,8 +183,8 @@ class Playback(
                     var lastRate = 0
                     val spoken = spokenText(unit.text)
                     val key = SpeechKey(book.id, spoken, voice, 1f)
-                    val cacheHit = recent.containsKey(key)
-                    if (firstUnit) { publish(PlaybackEvent.OpeningCache(recent.containsKey(key))); firstUnit = false }
+                    val cacheHit = recent.containsKey(key) || diskRead(key) != null
+                    if (firstUnit) { publish(PlaybackEvent.OpeningCache(cacheHit)); firstUnit = false }
                     streamCached(key, session.cancelled::get) { part ->
                         if (part.pcm.rate > 0 && part.pcm.samples.isNotEmpty()) lastRate = part.pcm.rate
                         if (session.cancelled.get()) false else if (part.pcm.samples.isEmpty() && part.final) {
