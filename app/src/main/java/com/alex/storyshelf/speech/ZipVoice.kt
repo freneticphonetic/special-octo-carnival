@@ -58,8 +58,8 @@ class ZipVoice(private val context: Context) : Narrator {
         val ref = references.getOrPut(voice) { voices.reference(voice) }
         return GenerationConfig(
             referenceAudio = ref.samples, referenceSampleRate = ref.rate, referenceText = ref.transcript,
-            // Preserve stock voice quality; use the distilled four-step latency preset for custom references.
-            speed = speed, numSteps = if (Voices.isPreset(voice)) 8 else 4, silenceScale = 1f,
+            // Preserve stock voice quality; use an intermediate six-step quality preset for custom references.
+            speed = speed, numSteps = if (Voices.isPreset(voice)) 8 else 6, silenceScale = 1f,
             extra = if (Voices.isPreset(voice)) mapOf("max_char_in_sentence" to "220", "min_char_in_sentence" to "60")
             else mapOf("max_char_in_sentence" to "100", "min_char_in_sentence" to "30"))
     }
@@ -67,7 +67,8 @@ class ZipVoice(private val context: Context) : Narrator {
         val input = spokenInput(text)
         if (!hasSpokenContent(input)) return Pcm(24_000, ShortArray(0))
         val audio = ensure().generateWithConfig(input, config(voice, speed))
-        require(audio.samples.isNotEmpty() && audio.sampleRate > 0) { "Voice returned empty audio." }
+        require(audio.samples.isNotEmpty() && audio.sampleRate == 24_000) { "Voice returned empty audio or an unexpected sample rate." }
+        require(audio.samples.all { it.isFinite() }) { "Voice returned invalid audio samples." }
         return Pcm(audio.sampleRate, pcm16(audio.samples))
     }
     override fun stream(text: String, voice: Int, speed: Float, emit: (SpeechChunk) -> Boolean) {
