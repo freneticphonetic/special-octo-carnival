@@ -103,32 +103,11 @@ class ZipVoice(private val context: Context) : Narrator {
     override fun stream(text: String, voice: Int, speed: Float, emit: (SpeechChunk) -> Boolean) {
         val input = spokenInput(text)
         if (!hasSpokenContent(input)) { emit(SpeechChunk(Pcm(24_000, ShortArray(0)), true)); return }
-        if (!Voices.isPreset(voice)) {
-            // Let native sentence grouping amortize reference conditioning across the passage.
-            val pcm = generate(input, voice, speed)
-            if (!emit(SpeechChunk(pcm, false))) return
-            emit(SpeechChunk(Pcm(24_000, ShortArray(0)), true))
-            return
-        }
-        val tts = ensure()
-        val rate = tts.sampleRate()
-        var emitted = false
-        var cancelled = false
-        val result = tts.generateWithConfigAndCallback(input, config(voice, speed)) { samples ->
-            if (samples.isNotEmpty()) {
-                emitted = true
-                if (!emit(SpeechChunk(Pcm(rate, pcm16(samples)), false))) cancelled = true
-            }
-            if (cancelled) 0 else 1
-        }
-        if (cancelled) return
-        // The native callback is sentence-granular; do not emit its returned aggregate twice.
-        if (!emitted && result.samples.isNotEmpty()) {
-            emitted = true
-            if (!emit(SpeechChunk(Pcm(result.sampleRate, pcm16(result.samples)), false))) return
-        }
-        check(emitted) { "Voice returned empty audio." }
-        emit(SpeechChunk(Pcm(rate, ShortArray(0)), true))
+        // Validate the complete source-aligned passage before releasing any PCM.
+        // A failed native sentence must not leave partially played or cached speech.
+        val pcm = generate(input, voice, speed)
+        if (!emit(SpeechChunk(pcm, false))) return
+        emit(SpeechChunk(Pcm(pcm.rate, ShortArray(0)), true))
     }
     override fun close() { engine?.free(); engine = null; references.clear() }
 }
