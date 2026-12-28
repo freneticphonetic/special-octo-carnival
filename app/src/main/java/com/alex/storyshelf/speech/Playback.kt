@@ -91,7 +91,12 @@ class Playback(
             check(!sawFinal) { "Narrator emitted audio after final chunk" }
             sawFinal = part.final
             frames += part.pcm.samples.size
-            if (frames <= maxRecentFrames && recording.size < 256) recording += part else cacheable = false
+            if (cacheable && frames <= maxRecentFrames && recording.size < 256) {
+                recording += part
+            } else {
+                cacheable = false
+                recording.clear()
+            }
             emit(part).also { if (!it) complete = false }
         }
         if (!cancelled() && complete) {
