@@ -283,7 +283,9 @@ class Playback(
                     check(n >= 0) { "AudioTrack write error $n" }
                     if (n == 0) { check(clock() - lastWrite < 5000) { "Audio output stalled" }; Thread.sleep(5) }
                     else { offset += n; written += n; lastWrite = clock() }
-                    startIfReady(offset == data.size); updateHead()
+                    // A paused output may be full before the nominal startup threshold.
+                    // Resume on backpressure so the consumer can make space.
+                    startIfReady(offset == data.size || (n == 0 && written > lastHead)); updateHead()
                 }
             }
             fun drain() {
