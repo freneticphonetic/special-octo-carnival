@@ -193,6 +193,7 @@ class Playback(
                     streamCached(key, session.cancelled::get, diskHit, diskChecked = true) { part ->
                         if (part.pcm.rate > 0 && part.pcm.samples.isNotEmpty()) lastRate = part.pcm.rate
                         if (session.cancelled.get()) false else if (part.pcm.samples.isEmpty() && part.final) {
+                            require(lastRate > 0) { "Voice returned no speech audio" }
                             if (pauseMs == 0) offer(Packet.Mark(unit.next)) else true
                         } else {
                             require(part.pcm.rate > 0 && part.pcm.samples.isNotEmpty()) { "Voice returned empty audio" }
@@ -325,7 +326,7 @@ class Playback(
                                         val paused = session.paused.get()
                                         waitForResume(); if (paused) refillStart = clock()
                                         // Do not restart on a single short packet while synthesis is behind.
-                                        if (clock() - refillStart >= 20000L && session.queue.isNotEmpty() && session.reserve.readyMs() >= 4000) break
+                                        if (clock() - refillStart >= 20000L && session.queue.isNotEmpty()) break
                                         check(clock() - refillStart < 60_000L) { "Narration synthesis timed out. Stop and reopen the app before retrying." }
                                         Thread.sleep(10)
                                     }
