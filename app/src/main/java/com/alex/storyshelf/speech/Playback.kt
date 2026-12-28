@@ -266,7 +266,7 @@ class Playback(
             }
             fun startIfReady(endOfPacket: Boolean = false) {
                 val tr = track ?: return
-                if ((!started || restart) && (written - lastHead >= tr.rate / 10 || endOfPacket)) {
+                if ((!started || restart) && written > lastHead && (written - lastHead >= tr.rate / 10 || endOfPacket)) {
                     if (!started && tempo != 1f) tr.speed(tempo)
                     tr.play()
                     started = true
@@ -347,6 +347,7 @@ class Playback(
                         is Packet.Error -> throw p.cause
                         is Packet.Mark -> { boundaries.addLast(Boundary(written, p.position)); updateHead() }
                         Packet.End -> {
+                            startIfReady(endOfPacket = true)
                             drain()
                             if (!session.cancelled.get()) {
                                 stats()
