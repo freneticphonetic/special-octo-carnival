@@ -84,11 +84,17 @@ class Playback(
         val recording = mutableListOf<SpeechChunk>()
         var frames = 0
         var complete = true
+        var sawFinal = false
         narrator.stream(key.text, key.voice, key.rate) { part ->
             if (cancelled()) { complete = false; return@stream false }
+            check(!sawFinal) { "Narrator emitted audio after final chunk" }
+            sawFinal = part.final
             frames += part.pcm.samples.size
             if (frames <= maxRecentFrames && recording.size < 256) recording += part else complete = false
             emit(part).also { if (!it) complete = false }
+        }
+        if (!cancelled() && complete) {
+            require(frames > 0 && sawFinal) { "Narrator returned incomplete or empty speech" }
         }
         if (!cancelled() && complete && frames in 1..maxRecentFrames && recording.lastOrNull()?.final == true) {
             while (recent.isNotEmpty() && (recentFrames + frames > maxRecentFrames || recent.size >= 100)) {
@@ -375,7 +381,7 @@ class Playback(
                     }
                 }
             } catch (t: Throwable) { publish(PlaybackEvent.Failed(t.message ?: t.javaClass.simpleName, t)) }
-            finally { session.cancelled.set(true); track?.close() }
+            finally { session.cancelled.set(true); session.queue.clear(); track?.close() }
         }
     }
     override fun close() { stop(); audio.shutdown(); infer.execute { recent.clear(); narrator.close() }; infer.shutdown() }
