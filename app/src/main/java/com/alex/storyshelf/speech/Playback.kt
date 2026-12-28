@@ -55,7 +55,7 @@ class Playback(
                 require(rate == 24000 && size in 0..maxRecentFrames && frames + size <= maxRecentFrames)
                 frames += size
                 SpeechChunk(Pcm(rate, ShortArray(size) { input.readShort() }), final)
-            }.also { require(it.last().final && input.read() == -1); file.setLastModified(System.currentTimeMillis()) }
+            }.also { require(frames > 0 && it.last().final && it.dropLast(1).none { chunk -> chunk.final } && input.read() == -1); file.setLastModified(System.currentTimeMillis()) }
         }
     }.getOrNull()
     private fun diskWrite(key: SpeechKey, chunks: List<SpeechChunk>) {
@@ -84,19 +84,20 @@ class Playback(
         val recording = mutableListOf<SpeechChunk>()
         var frames = 0
         var complete = true
+        var cacheable = true
         var sawFinal = false
         narrator.stream(key.text, key.voice, key.rate) { part ->
             if (cancelled()) { complete = false; return@stream false }
             check(!sawFinal) { "Narrator emitted audio after final chunk" }
             sawFinal = part.final
             frames += part.pcm.samples.size
-            if (frames <= maxRecentFrames && recording.size < 256) recording += part else complete = false
+            if (frames <= maxRecentFrames && recording.size < 256) recording += part else cacheable = false
             emit(part).also { if (!it) complete = false }
         }
         if (!cancelled() && complete) {
             require(frames > 0 && sawFinal) { "Narrator returned incomplete or empty speech" }
         }
-        if (!cancelled() && complete && frames in 1..maxRecentFrames && recording.lastOrNull()?.final == true) {
+        if (!cancelled() && complete && cacheable && frames in 1..maxRecentFrames && recording.lastOrNull()?.final == true) {
             while (recent.isNotEmpty() && (recentFrames + frames > maxRecentFrames || recent.size >= 100)) {
                 val oldest = recent.entries.iterator()
                 recentFrames -= oldest.next().value.sumOf { it.pcm.samples.size }
