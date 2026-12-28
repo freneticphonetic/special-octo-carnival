@@ -75,9 +75,9 @@ class Playback(
             for (old in files) { if (bytes <= 256L * 1024 * 1024) break; val size = old.length(); if (old.delete()) bytes -= size }
         }
     }
-    private fun streamCached(key: SpeechKey, cancelled: () -> Boolean, diskHit: List<SpeechChunk>? = null, emit: (SpeechChunk) -> Boolean) {
+    private fun streamCached(key: SpeechKey, cancelled: () -> Boolean, diskHit: List<SpeechChunk>? = null, diskChecked: Boolean = false, emit: (SpeechChunk) -> Boolean) {
         if (cancelled()) return
-        (recent[key] ?: diskHit ?: diskRead(key))?.let { cached ->
+        (recent[key] ?: diskHit ?: if (diskChecked) null else diskRead(key))?.let { cached ->
             for (chunk in cached) if (cancelled() || !emit(chunk)) break
             return
         }
@@ -85,6 +85,7 @@ class Playback(
         var frames = 0
         var complete = true
         narrator.stream(key.text, key.voice, key.rate) { part ->
+            if (cancelled()) { complete = false; return@stream false }
             frames += part.pcm.samples.size
             if (frames <= maxRecentFrames && recording.size < 256) recording += part else complete = false
             emit(part).also { if (!it) complete = false }
@@ -189,7 +190,7 @@ class Playback(
                     val cacheHit = recent.containsKey(key) || diskHit != null
                     tick = clock()
                     if (firstUnit) { publish(PlaybackEvent.OpeningCache(cacheHit)); firstUnit = false }
-                    streamCached(key, session.cancelled::get, diskHit) { part ->
+                    streamCached(key, session.cancelled::get, diskHit, diskChecked = true) { part ->
                         if (part.pcm.rate > 0 && part.pcm.samples.isNotEmpty()) lastRate = part.pcm.rate
                         if (session.cancelled.get()) false else if (part.pcm.samples.isEmpty() && part.final) {
                             if (pauseMs == 0) offer(Packet.Mark(unit.next)) else true
