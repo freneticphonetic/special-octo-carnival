@@ -41,7 +41,7 @@ class Playback(
 
     private fun cacheFile(key: SpeechKey): java.io.File? = diskCache?.takeIf { Voices.isPreset(key.voice) }?.let { dir ->
         val digest = java.security.MessageDigest.getInstance("SHA-256")
-        val hash = digest.digest("zipvoice-int8-8-v1|${key.book}|${key.voice}|${key.rate}|${key.text}".toByteArray()).joinToString("") { "%02x".format(it) }
+        val hash = digest.digest("zipvoice-int8-validated-v2|${key.book}|${key.voice}|${key.rate}|${key.text}".toByteArray()).joinToString("") { "%02x".format(it) }
         java.io.File(dir, hash + ".pcm")
     }
     private fun diskRead(key: SpeechKey): List<SpeechChunk>? = runCatching {
@@ -312,7 +312,7 @@ class Playback(
                         null -> {
                             val tr = track
                             if (!session.producerDone && (tr == null || written <= lastHead)) check(clock() - emptySince < 60_000L) { "Narration synthesis timed out. Stop and reopen the app before retrying." } else emptySince = clock()
-                            if (tr != null && started && !restart && !session.producerDone && written - lastHead <= tr.rate / 100) {
+                            if (tr != null && started && !restart && !session.producerDone && written <= lastHead) {
                                 val since = drySince ?: clock().also { drySince = it }
                                 if (clock() - since >= 40) {
                                     tr.pause(); restart = true; refills++; session.reserve.starved()
@@ -322,7 +322,7 @@ class Playback(
                                         val paused = session.paused.get()
                                         waitForResume(); if (paused) refillStart = clock()
                                         // Do not restart on a single short packet while synthesis is behind.
-                                        if (clock() - refillStart >= 20000L && session.queue.isNotEmpty()) break
+                                        if (clock() - refillStart >= 20000L && session.queue.isNotEmpty() && session.reserve.readyMs() >= 4000) break
                                         check(clock() - refillStart < 60_000L) { "Narration synthesis timed out. Stop and reopen the app before retrying." }
                                         Thread.sleep(10)
                                     }
