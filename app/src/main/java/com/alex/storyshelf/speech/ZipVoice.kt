@@ -66,7 +66,26 @@ class ZipVoice(private val context: Context) : Narrator {
     private fun usableSpeech(samples: FloatArray): Boolean {
         if (samples.isEmpty() || samples.any { !it.isFinite() }) return false
         // Reject effectively silent output, without removing natural pauses.
-        return samples.any { kotlin.math.abs(it) >= 0.001f }
+        // A single spike must not qualify an otherwise silent passage.
+        val window = 2400
+        var active = 0
+        var total = 0
+        var silentRun = 0
+        var longestSilence = 0
+        for (start in samples.indices step window) {
+            val end = minOf(start + window, samples.size)
+            var energy = 0.0
+            for (i in start until end) energy += samples[i].toDouble() * samples[i]
+            total++
+            if (energy / (end - start) >= 0.000001) {
+                active++
+                silentRun = 0
+            } else {
+                silentRun++
+                longestSilence = maxOf(longestSilence, silentRun)
+            }
+        }
+        return active > 0 && active * 5 >= total && longestSilence < 30
     }
     override fun generate(text: String, voice: Int, speed: Float): Pcm {
         val input = spokenInput(text)
