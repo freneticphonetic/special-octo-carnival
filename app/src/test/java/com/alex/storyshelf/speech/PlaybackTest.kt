@@ -237,6 +237,39 @@ class PlaybackTest {
         } finally { playback.close() }
     }
 
+    @Test fun slowProducerDoesNotDeadlockOnFullRefillQueue() {
+        val sink = ClockOutput()
+        val release = CountDownLatch(1)
+        val narrator = object : Narrator {
+            override fun warm() = 9
+            override fun generate(text: String, voice: Int, speed: Float) = error("stream expected")
+            override fun stream(text: String, voice: Int, speed: Float, emit: (SpeechChunk) -> Boolean) {
+                if (!emit(SpeechChunk(Pcm(1000, ShortArray(100) { 1 }), false))) return
+                check(release.await(5, TimeUnit.SECONDS))
+                // Many packets must be consumed while the reserve remains below the
+                // adaptive refill target. Otherwise the bounded queue blocks synthesis.
+                repeat(100) {
+                    if (!emit(SpeechChunk(Pcm(1000, ShortArray(10) { 2 }), false))) return
+                }
+                emit(SpeechChunk(Pcm(1000, ShortArray(0)), true))
+            }
+            override fun close() {}
+        }
+        val events = CopyOnWriteArrayList<PlaybackEvent>()
+        val playback = Playback(narrator, { sink }, { System.nanoTime() / 1_000_000 })
+        try {
+            playback.play(book, Position(), 1, 1f) { events += it }
+            waitUntil { events.any { it is PlaybackEvent.Buffering && it.active } }
+            release.countDown()
+            waitUntil {
+                check(events.none { it is PlaybackEvent.Failed }) { events.toString() }
+                events.any { it is PlaybackEvent.Finished }
+            }
+            assertArrayEquals(ShortArray(80) + ShortArray(100) { 1 } + ShortArray(1000) { 2 }, sink.samples.toShortArray())
+            assertTrue(events.any { it is PlaybackEvent.Buffering && it.active })
+        } finally { release.countDown(); playback.close() }
+    }
+
     @Test fun speedAndCadenceChangeOutputTempoNotSynthesisRate() {
         for (cadence in Cadence.entries) for (speed in listOf(0.7f, 1f, 1.5f)) {
             val speeds = CopyOnWriteArrayList<Float>()
