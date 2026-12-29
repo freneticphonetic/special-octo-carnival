@@ -31,6 +31,8 @@ class Playback(
 ) : AutoCloseable {
     private val infer = Executors.newSingleThreadExecutor()
     private val audio = Executors.newSingleThreadExecutor()
+    private val cacheIo = java.util.concurrent.ThreadPoolExecutor(1, 1, 0L, TimeUnit.MILLISECONDS,
+        ArrayBlockingQueue<Runnable>(8), java.util.concurrent.ThreadPoolExecutor.DiscardPolicy())
     // Accessed only by the inference executor. Keys include every synthesis input.
     private val recent = LinkedHashMap<SpeechKey, List<SpeechChunk>>(16, 0.75f, true)
     private var recentFrames = 0
@@ -41,7 +43,7 @@ class Playback(
 
     private fun cacheFile(key: SpeechKey): java.io.File? = diskCache?.takeIf { Voices.isPreset(key.voice) }?.let { dir ->
         val digest = java.security.MessageDigest.getInstance("SHA-256")
-        val hash = digest.digest("zipvoice-int8-validated-v2|${key.book}|${key.voice}|${key.rate}|${key.text}".toByteArray()).joinToString("") { "%02x".format(it) }
+        val hash = digest.digest("zipvoice-int8-validated-v3|${key.book}|${key.voice}|${key.rate}|${key.text}".toByteArray()).joinToString("") { "%02x".format(it) }
         java.io.File(dir, hash + ".pcm")
     }
     private fun diskRead(key: SpeechKey): List<SpeechChunk>? = runCatching {
@@ -108,7 +110,8 @@ class Playback(
                 recentFrames -= oldest.next().value.sumOf { it.pcm.samples.size }
                 oldest.remove()
             }
-            diskWrite(key, recording)
+            // Disk persistence is best effort; never block the next inference on storage.
+            cacheIo.execute { diskWrite(key, recording) }
             recent[key] = recording
             recentFrames += frames
         }
@@ -275,6 +278,7 @@ class Playback(
                     if (!started && tempo != 1f) tr.speed(tempo)
                     tr.play()
                     started = true
+                    if (restart) publish(PlaybackEvent.Buffering(false))
                     restart = false
                 }
             }
@@ -343,7 +347,7 @@ class Playback(
                                     // startIfReady path restarts it after writing PCM.
                                     emptySince = clock()
                                     drySince = null
-                                    publish(PlaybackEvent.Buffering(false))
+                                    // Remain buffering until actual PCM restarts the output.
                                 }
                             } else drySince = null
                             continue@loop
@@ -390,5 +394,5 @@ class Playback(
             finally { session.cancelled.set(true); session.queue.clear(); track?.close() }
         }
     }
-    override fun close() { stop(); audio.shutdown(); infer.execute { recent.clear(); narrator.close() }; infer.shutdown() }
+    override fun close() { stop(); audio.shutdown(); infer.execute { recent.clear(); narrator.close() }; infer.shutdown(); cacheIo.shutdown() }
 }
