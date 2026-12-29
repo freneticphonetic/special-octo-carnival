@@ -58,13 +58,13 @@ class ZipVoice(private val context: Context) : Narrator {
         val ref = references.getOrPut(voice) { voices.reference(voice) }
         return GenerationConfig(
             referenceAudio = ref.samples, referenceSampleRate = ref.rate, referenceText = ref.transcript,
-            // Preserve stock voice quality; use distilled four-step generation with an eight-step retry for defective custom output.
-            speed = speed, numSteps = if (Voices.isPreset(voice)) 8 else if (retry) 8 else 4, silenceScale = 1f,
+            // Use the distilled model's four-step fast path for every voice; retry invalid PCM at eight steps.
+            speed = speed, numSteps = if (retry) 8 else 4, silenceScale = 1f,
             extra = if (Voices.isPreset(voice)) mapOf("max_char_in_sentence" to "220", "min_char_in_sentence" to "60")
             else mapOf("max_char_in_sentence" to "100", "min_char_in_sentence" to "30"))
     }
     private fun usableSpeech(samples: FloatArray): Boolean {
-        if (samples.isEmpty() || samples.any { !it.isFinite() }) return false
+        if (samples.isEmpty()) return false
         // Reject effectively silent output, without removing natural pauses.
         // A single spike must not qualify an otherwise silent passage.
         val window = 2400
@@ -75,7 +75,11 @@ class ZipVoice(private val context: Context) : Narrator {
         for (start in samples.indices step window) {
             val end = minOf(start + window, samples.size)
             var energy = 0.0
-            for (i in start until end) energy += samples[i].toDouble() * samples[i]
+            for (i in start until end) {
+                val sample = samples[i]
+                if (!sample.isFinite()) return false
+                energy += sample.toDouble() * sample
+            }
             total++
             if (energy / (end - start) >= 0.000001) {
                 active++
