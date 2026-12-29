@@ -302,6 +302,9 @@ class Playback(
                 }
             }
             fun drain() {
+                // Draining after a refill must start queued output even if the final packet
+                // never reached the normal 100 ms start threshold.
+                startIfReady(endOfPacket = true)
                 var lastProgress = clock()
                 var previous = lastHead
                 while (lastHead < written && !session.cancelled.get()) {
@@ -333,15 +336,11 @@ class Playback(
                                 if (clock() - since >= 40) {
                                     tr.pause(); restart = true; refills++; session.reserve.starved()
                                     publish(PlaybackEvent.Buffering(true)); stats()
-                                    var refillStart = clock()
-                                    while (!session.cancelled.get() && !session.producerDone && session.queue.remainingCapacity() > 0 && session.reserve.readyMs() < session.reserve.refillMs(tempo)) {
-                                        val paused = session.paused.get()
-                                        waitForResume(); if (paused) refillStart = clock()
-                                        // Do not restart on a single short packet while synthesis is behind.
-                                        if (clock() - refillStart >= 20000L && session.queue.isNotEmpty()) break
-                                        check(clock() - refillStart < 60_000L) { "Narration synthesis timed out. Stop and reopen the app before retrying." }
-                                        Thread.sleep(10)
-                                    }
+                                    // The audio consumer must actually dequeue packets for its reserve to grow.
+                                    // Waiting for reserve.readyMs() here deadlocks a producer that is blocked
+                                    // on a full packet queue and can falsely fail a healthy long session.
+                                    // Keep the output paused until at least one packet arrives; the normal
+                                    // startIfReady path restarts it after writing PCM.
                                     emptySince = clock()
                                     drySince = null
                                     publish(PlaybackEvent.Buffering(false))
