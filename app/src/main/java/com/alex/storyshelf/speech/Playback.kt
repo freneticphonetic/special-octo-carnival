@@ -195,7 +195,7 @@ class Playback(
                 var firstUnit = true
                 val spokenText = Pronunciation.prepare(pronunciation)
                 for ((unit, pauseMs) in speechPlan(book, from, cadence, paragraphPauseMs, chapterPauseMs)) {
-                    while (!session.cancelled.get() && (session.paused.get() || session.reserve.readyMs() >= session.reserve.targetMs)) Thread.sleep(10)
+                    while (!session.cancelled.get() && (session.reserve.readyMs() >= session.reserve.targetMs)) Thread.sleep(10)
                     if (session.cancelled.get()) break
                     var tick = clock(); var firstPart = true
                     var lastRate = 0
@@ -331,6 +331,15 @@ class Playback(
                     waitForResume(); if (session.cancelled.get()) break
                     if (wasPaused) emptySince = clock()
                     updateHead()
+                    // Rebuild a bounded source-audio reserve before resuming after starvation.
+                    // The producer can continue while output is paused; release on queue
+                    // backpressure or completion so short packets cannot deadlock the refill.
+                    if (restart && !session.producerDone && session.queue.remainingCapacity() > 0 &&
+                        session.reserve.readyMs() < session.reserve.refillMs(tempo) &&
+                        clock() - emptySince < 15_000L) {
+                        Thread.sleep(10)
+                        continue@loop
+                    }
                     when (val p = session.queue.poll(10, TimeUnit.MILLISECONDS)) {
                         null -> {
                             val tr = track
