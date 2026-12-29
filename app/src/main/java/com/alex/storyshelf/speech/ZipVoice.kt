@@ -60,8 +60,10 @@ class ZipVoice(private val context: Context) : Narrator {
             referenceAudio = ref.samples, referenceSampleRate = ref.rate, referenceText = ref.transcript,
             // Use the distilled model's four-step fast path for every voice; retry invalid PCM at eight steps.
             speed = speed, numSteps = if (retry) 8 else 4, silenceScale = 1f,
-            extra = if (Voices.isPreset(voice)) mapOf("max_char_in_sentence" to "220", "min_char_in_sentence" to "60")
-            else mapOf("max_char_in_sentence" to "100", "min_char_in_sentence" to "30"))
+            // Amortize reference encoding across longer phrases on the fast path.
+            // Retain conservative segmentation on retry for problematic passages.
+            extra = if (retry) mapOf("max_char_in_sentence" to "100", "min_char_in_sentence" to "30")
+            else mapOf("max_char_in_sentence" to "220", "min_char_in_sentence" to "60"))
     }
     private fun usableSpeech(samples: FloatArray): Boolean {
         if (samples.isEmpty()) return false
